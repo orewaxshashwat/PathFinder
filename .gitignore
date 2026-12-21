@@ -1,0 +1,45 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+dist/
+build/
+
+# Local Persistence & Runtime Data
+apps/api/data/
+data/
+chroma_db/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Next.js / Frontend (apps/web)
+apps/web/node_modules/
+apps/web/.next/
+apps/web/out/
+apps/web/.turbo/
+apps/web/coverage/
+
+# Rust (crates/pathfinder_core)
+crates/**/target/
+*.pyd
+*.so
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
