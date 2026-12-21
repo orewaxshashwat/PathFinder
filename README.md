@@ -4,7 +4,7 @@
 
 PathFinder bridges research discovery and practical implementation with deterministic repository profiling, hybrid retrieval, grounding verification, and quota-resilient multi-LLM routing.
 
-> **Architecture Blueprint:** See [`docs/PathFinder_Architecture_Blueprint.pdf`](docs/PathFinder_Architecture_Blueprint.pdf) and the frontend API spec in [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
+> **Architecture Blueprint:** See the frontend API spec in [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
 
 ---
 
