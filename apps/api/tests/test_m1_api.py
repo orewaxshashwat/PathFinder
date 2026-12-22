@@ -36,6 +36,7 @@ class _DeterministicTestBackend:
 def _make_test_client(tmp_path: Path, **setting_overrides) -> tuple[TestClient, Settings]:
     data_dir = tmp_path / "data"
     settings = Settings(
+        _env_file=None,
         app_env="test",
         data_dir=data_dir,
         sqlite_path=data_dir / "test.db",

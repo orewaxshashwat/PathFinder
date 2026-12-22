@@ -48,12 +48,12 @@ class Settings(BaseSettings):
     google_reasoning_model: str = "gemini-2.5-pro"
 
     groq_api_key: str = ""
-    groq_model: str = "llama-3.1-8b-instant"
-    groq_reasoning_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "qwen/qwen3.8-27b"
+    groq_reasoning_model: str = "openai/gpt-oss-120b"
 
     openrouter_api_key: str = ""
-    openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
-    openrouter_reasoning_model: str = "meta-llama/llama-3.3-70b-instruct:free"
+    openrouter_model: str = "nvidia/nemotron-3.5-lightning:free"
+    openrouter_reasoning_model: str = "google/gemma-4-31b-it:free"
 
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "phi4-mini"
@@ -62,7 +62,7 @@ class Settings(BaseSettings):
 
     tinyfish_api_key: str = ""
     tinyfish_fetch_url: str = "https://api.fetch.tinyfish.ai"
-    tinyfish_search_url: str = "https://api.tinyfish.ai/v1/search"
+    tinyfish_search_url: str = "https://api.search.tinyfish.ai"
 
     def ensure_data_dirs(self) -> None:
         """Create local persistence directories if they do not exist yet."""

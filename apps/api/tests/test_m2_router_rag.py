@@ -99,6 +99,7 @@ def test_llm_router_failover_retries_and_scrubs_secrets(tmp_path: Path) -> None:
     secret_groq = "gsk_SERVER_GROQ_SECRET"
 
     settings = Settings(
+        _env_file=None,
         app_env="test",
         data_dir=tmp_path,
         sqlite_path=tmp_path / "pf.db",
@@ -156,6 +157,7 @@ def test_llm_router_failover_retries_and_scrubs_secrets(tmp_path: Path) -> None:
 
 def test_llm_router_raises_exhausted_when_all_tiers_fail(tmp_path: Path) -> None:
     settings = Settings(
+        _env_file=None,
         app_env="test",
         data_dir=tmp_path,
         sqlite_path=tmp_path / "pf.db",
@@ -298,6 +300,7 @@ def test_hybrid_rag_fts5_sanitization_and_graceful_degradation(tmp_path: Path) -
 def test_degraded_zero_token_run_persists_checkpoint_and_resumes_with_byok(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     settings = Settings(
+        _env_file=None,
         app_env="test",
         data_dir=data_dir,
         sqlite_path=data_dir / "pathfinder.db",
