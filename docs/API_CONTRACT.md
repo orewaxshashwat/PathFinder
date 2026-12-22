@@ -87,8 +87,11 @@ Paginated run history (`?limit=20&offset=0`).
 ### `GET /api/v1/runs/{run_id}`
 Full run status, registered sources, persisted trace events, and generated artifact (`deliverable`, `markdown_report`, `pdf_path`).
 
+### `POST /api/v1/runs/{run_id}/resume`
+Resumes a `degraded` or interrupted run directly at the synthesis node from its persisted LangGraph SQLite checkpoint—without re-indexing uploaded documents—using any newly supplied `X-LLM-Api-Key` / `X-LLM-Provider` headers (`202 Accepted`, returns `RunCreatedResponse`).
+
 ### `GET /api/v1/runs/{run_id}/events` (SSE `text/event-stream`)
-Streams live run progress frames and automatically replays missed events on reconnect (via `?after_seq=N` or `Last-Event-ID` header).
+Streams live run progress frames (`run_queued`, `stage_started`, `rag_indexed`, `rag_retrieved`, `provider_fallback`, `stage_completed`, `llm_completed`, and terminal events `run_completed` / `run_degraded` / `run_failed`) and automatically replays missed events on reconnect (via `?after_seq=N` or `Last-Event-ID` header).
 
 **SSE Frame Example:**
 ```text

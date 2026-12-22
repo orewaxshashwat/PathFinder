@@ -12,8 +12,25 @@ import pytest
 
 from app.core.config import Settings
 from app.main import create_app
+from app.providers.llm_router import LLMRouter
+from app.providers.schemas import LLMRequest, ProviderCandidate, ProviderRawResult
 from app.storage.chroma import ChromaStore
 from app.storage.sqlite import SQLiteStore
+
+
+class _DeterministicTestBackend:
+    async def generate(self, candidate: ProviderCandidate, request: LLMRequest) -> ProviderRawResult:
+        if request.json_mode:
+            return ProviderRawResult(
+                text='{"intent": "software", "sub_queries": ["hybrid retrieval"]}',
+                input_tokens=12,
+                output_tokens=10,
+            )
+        return ProviderRawResult(
+            text="Deterministic test synthesis grounded on request context.",
+            input_tokens=20,
+            output_tokens=15,
+        )
 
 
 def _make_test_client(tmp_path: Path, **setting_overrides) -> tuple[TestClient, Settings]:
@@ -22,14 +39,17 @@ def _make_test_client(tmp_path: Path, **setting_overrides) -> tuple[TestClient, 
         app_env="test",
         data_dir=data_dir,
         sqlite_path=data_dir / "test.db",
+        checkpoint_sqlite_path=data_dir / "checkpoints.db",
         chroma_dir=data_dir / "chroma",
         max_upload_bytes=1024 * 1024,  # 1 MB for fast boundary tests
+        enable_ollama_fallback=False,
         **setting_overrides,
     )
     chroma_store = ChromaStore(
         client=chromadb.EphemeralClient(chromadb.config.Settings(anonymized_telemetry=False))
     )
-    app = create_app(settings=settings, chroma_store=chroma_store)
+    llm_router = LLMRouter(settings, backend=_DeterministicTestBackend(), retry_base_delay_seconds=0.0)
+    app = create_app(settings=settings, chroma_store=chroma_store, llm_router=llm_router)
     return TestClient(app), settings
 
 
@@ -215,7 +235,7 @@ def test_json_run_lifecycle_sse_and_ram_only_secrets(tmp_path: Path) -> None:
         assert detail["status"] == "completed"
         assert detail["repo_url"] == "https://github.com/octocat/Hello-World"
         assert detail["is_private_repo"] is True
-        assert detail["artifact"]["deliverable"]["milestone_stage"] == "M1_FOUNDATION_STUB"
+        assert detail["artifact"]["deliverable"]["milestone_stage"] == "M2_HYBRID_RAG_PIPELINE"
 
         # Verify zero secret persistence anywhere in SQLite.
         conn = sqlite3.connect(str(settings.sqlite_path))
@@ -226,7 +246,7 @@ def test_json_run_lifecycle_sse_and_ram_only_secrets(tmp_path: Path) -> None:
 
 
 def test_multipart_upload_sanitizes_filename_and_isolates_chroma(tmp_path: Path) -> None:
-    client, _ = _make_test_client(tmp_path)
+    client, _ = _make_test_client(tmp_path, google_api_key="test-google-key")
     sample_bytes = b"PathFinder research note content for RAG indexing."
     expected_hash = hashlib.sha256(sample_bytes).hexdigest()
 

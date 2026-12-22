@@ -1,4 +1,4 @@
-"""Async run lifecycle manager and real-time SSE event bus."""
+"""Async run lifecycle manager, checkpointed M2 execution, and real-time SSE event bus."""
 
 import asyncio
 from collections import defaultdict
@@ -6,8 +6,14 @@ import json
 from typing import Any, AsyncIterator
 from uuid import uuid4
 
+from app.agents.checkpoint import CheckpointManager
+from app.agents.m2_graph import M2AgentState, M2Workflow
+from app.core.config import Settings
 from app.core.context import RequestSecrets, bind_request_secrets
 from app.core.security import ValidatedUpload
+from app.providers.llm_router import LLMRouter
+from app.retrieval.embeddings import DefaultEmbeddingProvider, Embedder
+from app.retrieval.hybrid_rag import HybridRAG
 from app.storage.chroma import ChromaStore
 from app.storage.sqlite import SQLiteStore
 
@@ -74,12 +80,34 @@ def _format_sse(event: dict[str, Any]) -> str:
 
 
 class RunOrchestrator:
-    """Schedules and executes PathFinder runs without blocking the FastAPI event loop."""
+    """Schedules and executes PathFinder runs via checkpointed LangGraph + Hybrid RAG."""
 
-    def __init__(self, sqlite: SQLiteStore, chroma: ChromaStore, event_bus: RunEventBus) -> None:
+    def __init__(
+        self,
+        sqlite: SQLiteStore,
+        chroma: ChromaStore,
+        event_bus: RunEventBus,
+        *,
+        settings: Settings | None = None,
+        llm_router: LLMRouter | None = None,
+        embedder: Embedder | None = None,
+        checkpoint_manager: CheckpointManager | None = None,
+    ) -> None:
         self.sqlite = sqlite
         self.chroma = chroma
         self.event_bus = event_bus
+        self.settings = settings or Settings()
+        self.llm_router = llm_router or LLMRouter(self.settings)
+        self.embedder: Embedder = embedder or DefaultEmbeddingProvider(self.settings)
+        self.hybrid_rag = HybridRAG(sqlite=sqlite, chroma=chroma, embedder=self.embedder)
+        self.checkpoint_manager = checkpoint_manager or CheckpointManager(
+            self.settings.checkpoint_sqlite_path
+        )
+        self.workflow = M2Workflow(
+            llm_router=self.llm_router,
+            hybrid_rag=self.hybrid_rag,
+            checkpoint_manager=self.checkpoint_manager,
+        )
         self._active_tasks: set[asyncio.Task[Any]] = set()
 
     async def start_run(
@@ -108,11 +136,14 @@ class RunOrchestrator:
         )
 
         upload_summaries: list[dict[str, Any]] = []
+        source_id_by_sha: dict[str, str] = {}
         for item in uploads:
+            source_id = uuid4().hex
+            source_id_by_sha[item.sha256] = source_id
             collection = await asyncio.to_thread(self.chroma.get_or_create_doc_collection, item.sha256)
             await asyncio.to_thread(
                 self.sqlite.add_source,
-                source_id=uuid4().hex,
+                source_id=source_id,
                 run_id=run_id,
                 source_type="upload",
                 title=item.filename,
@@ -126,6 +157,7 @@ class RunOrchestrator:
             )
             upload_summaries.append(
                 {
+                    "source_id": source_id,
                     "filename": item.filename,
                     "sha256": item.sha256,
                     "chroma_collection": collection.name,
@@ -170,7 +202,9 @@ class RunOrchestrator:
                 doc_url=doc_url,
                 is_private_repo=is_private_repo,
                 response_language=response_language,
+                uploads=uploads,
                 upload_summaries=upload_summaries,
+                source_id_by_sha=source_id_by_sha,
                 secrets=secrets,
             )
         )
@@ -178,13 +212,55 @@ class RunOrchestrator:
         task.add_done_callback(self._active_tasks.discard)
         return run
 
+    async def resume_run(self, *, run_id: str, secrets: RequestSecrets) -> dict[str, Any]:
+        """Resume synthesis from a checkpointed run_id using newly provided RAM-only secrets."""
+        run = await asyncio.to_thread(self.sqlite.get_run, run_id)
+        if not run:
+            raise ValueError("Run not found.")
+
+        checkpoint = await self.checkpoint_manager.get_latest_checkpoint(run_id)
+        if not checkpoint:
+            raise ValueError("No LangGraph checkpoint exists for this run.")
+
+        await asyncio.to_thread(self.sqlite.update_run_status, run_id, status="running")
+        await self._emit(
+            run_id=run_id,
+            event_type="stage_started",
+            node_name="resume",
+            message="Resuming checkpointed run directly at synthesis with updated provider context.",
+            payload={"has_byok": secrets.has_byok, "checkpoint_id": checkpoint.get("checkpoint_id")},
+        )
+
+        sources = await asyncio.to_thread(self.sqlite.list_sources, run_id)
+        upload_summaries = [
+            {
+                "source_id": s["id"],
+                "filename": s["uri_or_filename"],
+                "sha256": s.get("sha256"),
+                "chroma_collection": (s.get("metadata") or {}).get("chroma_collection"),
+            }
+            for s in sources
+            if s.get("source_type") == "upload"
+        ]
+
+        task = asyncio.create_task(
+            self._execute_resume(
+                run_id=run_id,
+                upload_summaries=upload_summaries,
+                secrets=secrets,
+            )
+        )
+        self._active_tasks.add(task)
+        task.add_done_callback(self._active_tasks.discard)
+        return await asyncio.to_thread(self.sqlite.get_run, run_id)  # type: ignore[return-value]
+
     async def shutdown(self) -> None:
-        """Wait briefly for active tasks or cancel cleanly on server shutdown."""
-        if not self._active_tasks:
-            return
-        for task in list(self._active_tasks):
-            task.cancel()
-        await asyncio.gather(*self._active_tasks, return_exceptions=True)
+        """Cancel active run tasks cleanly and close the SQLite checkpoint connection."""
+        if self._active_tasks:
+            for task in list(self._active_tasks):
+                task.cancel()
+            await asyncio.gather(*self._active_tasks, return_exceptions=True)
+        await self.checkpoint_manager.close()
 
     async def _emit(
         self,
@@ -215,10 +291,12 @@ class RunOrchestrator:
         doc_url: str | None,
         is_private_repo: bool,
         response_language: str,
+        uploads: list[ValidatedUpload],
         upload_summaries: list[dict[str, Any]],
+        source_id_by_sha: dict[str, str],
         secrets: RequestSecrets,
     ) -> None:
-        """Milestone 1 deterministic pipeline exercising storage, isolation, and SSE streaming."""
+        """Execute Milestone 2 indexing + checkpointed LangGraph pipeline."""
         try:
             with bind_request_secrets(secrets):
                 await asyncio.to_thread(self.sqlite.update_run_status, run_id, status="running")
@@ -226,7 +304,7 @@ class RunOrchestrator:
                     run_id=run_id,
                     event_type="stage_started",
                     node_name="intake_profiler",
-                    message="Validated inputs, isolated Chroma collections, and bound RAM-only request context.",
+                    message="Bound RAM-only request secrets and started ingestion.",
                     payload={
                         "has_byok": secrets.has_byok,
                         "has_github_token": secrets.has_github_token,
@@ -234,55 +312,64 @@ class RunOrchestrator:
                     },
                 )
 
-                # Yield once to event loop so SSE subscribers receive ordered transitions.
-                await asyncio.sleep(0.01)
+                source_hashes = [u["sha256"] for u in upload_summaries if u.get("sha256")]
+                if uploads:
+                    index_stats = await self.hybrid_rag.index_uploads(
+                        run_id=run_id,
+                        uploads=uploads,
+                        source_id_by_sha=source_id_by_sha,
+                    )
+                    await self._emit(
+                        run_id=run_id,
+                        event_type="rag_indexed",
+                        node_name="hybrid_rag",
+                        message=f"Indexed {index_stats.total_chunks} chunks into SQLite FTS5"
+                        + (
+                            f" + Chroma ({index_stats.embedder_name})."
+                            if index_stats.vector_indexed
+                            else " (FTS5 BM25 mode; no local embedding daemon active)."
+                        ),
+                        payload={
+                            "total_chunks": index_stats.total_chunks,
+                            "vector_indexed": index_stats.vector_indexed,
+                            "embedder": index_stats.embedder_name,
+                            "collections": index_stats.indexed_collections,
+                        },
+                    )
 
-                await self._emit(
-                    run_id=run_id,
-                    event_type="stage_completed",
-                    node_name="pipeline_stub",
-                    message="Milestone 1 foundation pipeline prepared structured contract output (full LLM/AST agent arrives in M2-M4).",
-                    payload={"uploads": upload_summaries},
-                )
+                async def graph_emitter(
+                    event_type: str,
+                    message: str,
+                    node_name: str | None,
+                    payload: dict[str, Any] | None,
+                ) -> None:
+                    await self._emit(
+                        run_id=run_id,
+                        event_type=event_type,
+                        message=message,
+                        node_name=node_name,
+                        payload=payload,
+                    )
 
-                deliverable = {
-                    "contract_version": "2.0.0-m1",
-                    "milestone_stage": "M1_FOUNDATION_STUB",
+                initial_state: M2AgentState = {
+                    "run_id": run_id,
                     "mode": mode,
                     "query": query,
                     "repo_url": repo_url,
                     "doc_url": doc_url,
+                    "is_private_repo": is_private_repo,
                     "response_language": response_language,
-                    "private_cache_bypassed": is_private_repo,
-                    "uploads": upload_summaries,
-                    "notes": "Milestone 1 verifies async SQLite WAL persistence, Chroma SHA-256 isolation, security guards, and SSE contracts.",
+                    "source_hashes": source_hashes,
+                    "provider_attempts": [],
                 }
-                markdown_report = (
-                    f"# PathFinder 2.0 Run Summary ({mode.title()})\n\n"
-                    f"- **Run ID:** `{run_id}`\n"
-                    f"- **Query:** {query}\n"
-                    f"- **Language:** {response_language}\n"
-                    f"- **Stage:** Milestone 1 Foundation Contract Stub (LLM/AST synthesis ships in M2-M4)\n"
+                final_state = await self.workflow.execute(
+                    initial_state=initial_state,
+                    emitter=graph_emitter,
                 )
-                await asyncio.to_thread(
-                    self.sqlite.save_artifact,
+                await self._finalize_state(
                     run_id=run_id,
-                    deliverable=deliverable,
-                    markdown_report=markdown_report,
-                )
-                await asyncio.to_thread(
-                    self.sqlite.update_run_status,
-                    run_id,
-                    status="completed",
-                    provider_used="m1-deterministic-stub",
-                    grounding_score=1.0,
-                )
-                await self._emit(
-                    run_id=run_id,
-                    event_type="run_completed",
-                    node_name="verifier",
-                    message="Run completed cleanly and artifact persisted.",
-                    payload={"status": "completed", "grounding_score": 1.0},
+                    final_state=final_state,
+                    upload_summaries=upload_summaries,
                 )
         except asyncio.CancelledError:
             await asyncio.to_thread(
@@ -306,3 +393,128 @@ class RunOrchestrator:
                 message="Run failed unexpectedly.",
                 payload={"error_type": type(exc).__name__},
             )
+
+    async def _execute_resume(
+        self,
+        *,
+        run_id: str,
+        upload_summaries: list[dict[str, Any]],
+        secrets: RequestSecrets,
+    ) -> None:
+        try:
+            with bind_request_secrets(secrets):
+
+                async def graph_emitter(
+                    event_type: str,
+                    message: str,
+                    node_name: str | None,
+                    payload: dict[str, Any] | None,
+                ) -> None:
+                    await self._emit(
+                        run_id=run_id,
+                        event_type=event_type,
+                        message=message,
+                        node_name=node_name,
+                        payload=payload,
+                    )
+
+                final_state = await self.workflow.resume_synthesis(
+                    run_id=run_id,
+                    emitter=graph_emitter,
+                )
+                await self._finalize_state(
+                    run_id=run_id,
+                    final_state=final_state,
+                    upload_summaries=upload_summaries,
+                )
+        except asyncio.CancelledError:
+            await asyncio.to_thread(
+                self.sqlite.update_run_status,
+                run_id,
+                status="failed",
+                error_message="Resumed run cancelled during server shutdown.",
+            )
+            raise
+        except Exception as exc:  # pragma: no cover - defensive fallback
+            await asyncio.to_thread(
+                self.sqlite.update_run_status,
+                run_id,
+                status="failed",
+                error_message=f"Resume failed ({type(exc).__name__}).",
+            )
+            await self._emit(
+                run_id=run_id,
+                event_type="run_failed",
+                node_name="orchestrator",
+                message="Resumed run failed unexpectedly.",
+                payload={"error_type": type(exc).__name__},
+            )
+
+    async def _finalize_state(
+        self,
+        *,
+        run_id: str,
+        final_state: M2AgentState,
+        upload_summaries: list[dict[str, Any]],
+    ) -> None:
+        degraded = bool(final_state.get("degraded", False))
+        chunks = final_state.get("retrieved_chunks") or []
+        provider_used = str(final_state.get("provider_used") or "unknown")
+        model_used = str(final_state.get("model_used") or "unknown")
+        markdown_report = str(final_state.get("synthesis_markdown") or "")
+        grounding_score = 1.0 if (not degraded or chunks) else 0.0
+
+        deliverable = {
+            "contract_version": "2.0.0-m2",
+            "milestone_stage": "M2_HYBRID_RAG_PIPELINE",
+            "mode": final_state.get("mode"),
+            "intent": final_state.get("intent"),
+            "sub_queries": final_state.get("sub_queries") or [],
+            "query": final_state.get("query"),
+            "repo_url": final_state.get("repo_url"),
+            "doc_url": final_state.get("doc_url"),
+            "response_language": final_state.get("response_language"),
+            "private_cache_bypassed": bool(final_state.get("is_private_repo", False)),
+            "retrieval_mode": final_state.get("retrieval_mode", "empty"),
+            "evidence": chunks,
+            "uploads": upload_summaries,
+            "provider_used": provider_used,
+            "model_used": model_used,
+            "fallback_used": bool(final_state.get("fallback_used", False)),
+            "degraded": degraded,
+            "provider_attempts": final_state.get("provider_attempts") or [],
+        }
+
+        await asyncio.to_thread(
+            self.sqlite.save_artifact,
+            run_id=run_id,
+            deliverable=deliverable,
+            markdown_report=markdown_report,
+        )
+
+        final_status = "degraded" if degraded else "completed"
+        terminal_event = "run_degraded" if degraded else "run_completed"
+        await asyncio.to_thread(
+            self.sqlite.update_run_status,
+            run_id,
+            status=final_status,
+            provider_used=f"{provider_used}:{model_used}",
+            grounding_score=grounding_score,
+        )
+        await self._emit(
+            run_id=run_id,
+            event_type=terminal_event,
+            node_name="verifier",
+            message=(
+                "Run finished in 0-Token Evidence Workbench mode (all LLM tiers unavailable)."
+                if degraded
+                else "Run completed cleanly and grounded deliverable persisted."
+            ),
+            payload={
+                "status": final_status,
+                "provider_used": provider_used,
+                "model_used": model_used,
+                "degraded": degraded,
+                "grounding_score": grounding_score,
+            },
+        )
