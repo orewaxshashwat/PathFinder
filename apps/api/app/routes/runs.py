@@ -188,3 +188,24 @@ async def stream_run_events(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.post("/{run_id}/resume", response_model=RunCreatedResponse, status_code=status.HTTP_202_ACCEPTED)
+async def resume_checkpointed_run(
+    run_id: str,
+    secrets: RequestSecrets = Depends(extract_request_secrets),
+    orchestrator: RunOrchestrator = Depends(get_orchestrator),
+) -> RunCreatedResponse:
+    """Resume a degraded or interrupted run from its last LangGraph SQLite checkpoint."""
+    try:
+        run = await orchestrator.resume_run(run_id=run_id, secrets=secrets)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    return RunCreatedResponse(
+        run_id=run["id"],
+        status=run["status"],
+        mode=run["mode"],
+        events_url=f"/api/v1/runs/{run['id']}/events",
+        run_url=f"/api/v1/runs/{run['id']}",
+    )

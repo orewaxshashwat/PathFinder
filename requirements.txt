@@ -1,0 +1,3 @@
+# PathFinder 2.0 Python dependencies (monorepo root convenience file).
+# Usage: pip install -r requirements.txt
+-r apps/api/requirements.txt

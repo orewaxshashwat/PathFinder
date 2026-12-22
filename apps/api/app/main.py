@@ -6,7 +6,10 @@ from typing import AsyncIterator
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.agents.checkpoint import CheckpointManager
 from app.core.config import Settings, get_settings
+from app.providers.llm_router import LLMRouter
+from app.retrieval.embeddings import Embedder
 from app.routes import health, runs
 from app.services.runner import RunEventBus, RunOrchestrator
 from app.storage.chroma import ChromaStore
@@ -17,6 +20,8 @@ def create_app(
     settings: Settings | None = None,
     *,
     chroma_store: ChromaStore | None = None,
+    llm_router: LLMRouter | None = None,
+    embedder: Embedder | None = None,
 ) -> FastAPI:
     """Construct and configure the PathFinder FastAPI application."""
     cfg = settings or get_settings()
@@ -27,8 +32,18 @@ def create_app(
         sqlite = SQLiteStore(cfg.sqlite_path)
         sqlite.init_schema()
         chroma = chroma_store or ChromaStore(persist_dir=cfg.chroma_dir)
+        checkpoint_manager = CheckpointManager(cfg.checkpoint_sqlite_path)
+        await checkpoint_manager.start()
         event_bus = RunEventBus()
-        orchestrator = RunOrchestrator(sqlite=sqlite, chroma=chroma, event_bus=event_bus)
+        orchestrator = RunOrchestrator(
+            sqlite=sqlite,
+            chroma=chroma,
+            event_bus=event_bus,
+            settings=cfg,
+            llm_router=llm_router,
+            embedder=embedder,
+            checkpoint_manager=checkpoint_manager,
+        )
 
         app.state.sqlite = sqlite
         app.state.chroma = chroma

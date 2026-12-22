@@ -31,23 +31,33 @@ class Settings(BaseSettings):
 
     data_dir: Path = Field(default=API_ROOT / "data")
     sqlite_path: Path = Field(default=API_ROOT / "data" / "pathfinder.db")
+    checkpoint_sqlite_path: Path = Field(default=API_ROOT / "data" / "checkpoints.db")
     chroma_dir: Path = Field(default=API_ROOT / "data" / "chroma")
 
     max_upload_bytes: int = 20 * 1024 * 1024
     allow_insecure_http_urls: bool = False
 
+    # Tiered LLM Gateway controls
+    llm_timeout_seconds: float = 45.0
+    llm_max_retries: int = 1
+    enable_ollama_fallback: bool = True
+
     # Server-side provider configuration (never exposed in API responses)
     google_api_key: str = ""
     google_model: str = "gemini-2.5-flash"
+    google_reasoning_model: str = "gemini-2.5-pro"
 
     groq_api_key: str = ""
-    groq_model: str = "llama-3.3-70b-versatile"
+    groq_model: str = "llama-3.1-8b-instant"
+    groq_reasoning_model: str = "llama-3.3-70b-versatile"
 
     openrouter_api_key: str = ""
     openrouter_model: str = "meta-llama/llama-3.3-70b-instruct:free"
+    openrouter_reasoning_model: str = "meta-llama/llama-3.3-70b-instruct:free"
 
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "llama3.1"
+    ollama_model: str = "phi4-mini"
+    ollama_reasoning_model: str = "phi4-mini"
     ollama_embed_model: str = "all-minilm"
 
     tinyfish_api_key: str = ""
@@ -58,6 +68,7 @@ class Settings(BaseSettings):
         """Create local persistence directories if they do not exist yet."""
         self.data_dir.mkdir(parents=True, exist_ok=True)
         self.sqlite_path.parent.mkdir(parents=True, exist_ok=True)
+        self.checkpoint_sqlite_path.parent.mkdir(parents=True, exist_ok=True)
         self.chroma_dir.mkdir(parents=True, exist_ok=True)
 
     def provider_readiness(self) -> dict[str, bool]:
@@ -66,7 +77,7 @@ class Settings(BaseSettings):
             "gemini": bool(self.google_api_key.strip()),
             "groq": bool(self.groq_api_key.strip()),
             "openrouter": bool(self.openrouter_api_key.strip()),
-            "ollama": bool(self.ollama_base_url.strip()),
+            "ollama": self.enable_ollama_fallback and bool(self.ollama_base_url.strip()),
             "tinyfish": bool(self.tinyfish_api_key.strip()),
         }
 

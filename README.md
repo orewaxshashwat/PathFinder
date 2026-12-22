@@ -24,7 +24,7 @@ PathFinder/
 ## Milestone Progress
 
 - [x] **M1 — Foundation & Contracts:** Clean monorepo scaffold, SQLite WAL + FTS5 schema, isolated SHA-256 Chroma collections, SSRF & upload guards, RAM-only secret context (`X-LLM-Api-Key`, `X-GitHub-Token`), async job runner + SSE streaming (`/api/v1/runs`), and `pytest` verification.
-- [ ] **M2 — LLM Gateway & Hybrid RAG:** BYOK $\rightarrow$ Gemini $\rightarrow$ Groq/OpenRouter $\rightarrow$ Ollama $\rightarrow$ 0-Token fallback, FTS5 + Chroma RRF search, LangGraph `SqliteSaver`.
+- [x] **M2 — LLM Gateway & Hybrid RAG:** BYOK $\rightarrow$ Gemini $\rightarrow$ Groq $\rightarrow$ OpenRouter $\rightarrow$ Ollama $\rightarrow$ 0-Token Evidence Workbench failover, section-aware PDF/PPTX/TXT loaders, SQLite FTS5 + Chroma RRF search, durable LangGraph `AsyncSqliteSaver` checkpointing, `POST /api/v1/runs/{run_id}/resume`, and root `requirements.txt`.
 - [ ] **M3 — GitHub Profiler & TinyFish:** Public/private repo tree + AST extraction, TinySearch + TinyFetch integration.
 - [ ] **M4 — Bounded Agent, Verifier & PDF:** Anti-bluff Pydantic contracts, deterministic path/citation verifier, `fpdf2` PDF + BibTeX export, `evals/`.
 - [ ] **M5 — Rust `PyO3` Core + Benchmarks:** Parallel AST & Blast-Radius crate (`crates/pathfinder_core`).
@@ -33,10 +33,15 @@ PathFinder/
 
 ## Quick Start (Backend API)
 
+Install dependencies from the repo root (or `apps/api/requirements.txt`):
+```bash
+pip install -r requirements.txt
+```
+
+Then start the API server:
 ```bash
 cd apps/api
 cp ../../.env.example ../../.env   # Add any API keys you want configured
-pip install -e ".[dev]"
 uvicorn app.main:app --reload --port 8000
 ```
 

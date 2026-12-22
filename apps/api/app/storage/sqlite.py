@@ -4,8 +4,12 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
 import sqlite3
 from typing import Any, Iterator
+
+
+_FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9_]+")
 
 
 def utc_now_iso() -> str:
@@ -91,6 +95,22 @@ class SQLiteStore:
                     metadata_json TEXT NOT NULL DEFAULT '{}',
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS chunks (
+                    chunk_id TEXT PRIMARY KEY,
+                    run_id TEXT NOT NULL REFERENCES runs(id) ON DELETE CASCADE,
+                    source_id TEXT NOT NULL,
+                    filename TEXT NOT NULL,
+                    page_or_slide INTEGER,
+                    chunk_index INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    content TEXT NOT NULL,
+                    sha256 TEXT,
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_chunks_run_id
+                    ON chunks (run_id);
 
                 CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
                     chunk_id UNINDEXED,
@@ -400,3 +420,114 @@ class SQLiteStore:
                 (cache_key,),
             ).fetchone()
         return json.loads(row["blueprint_json"]) if row else None
+
+    @staticmethod
+    def build_safe_fts_query(query: str) -> str:
+        """Sanitize user text into a safe FTS5 OR query across alphanumeric tokens."""
+        tokens: list[str] = []
+        seen: set[str] = set()
+        for raw_tok in _FTS_TOKEN_RE.findall(query):
+            tok = raw_tok.lower()
+            if len(tok) < 2 or tok in seen:
+                continue
+            seen.add(tok)
+            tokens.append(f'"{tok}"')
+        if not tokens:
+            fallback = [f'"{t.lower()}"' for t in _FTS_TOKEN_RE.findall(query)]
+            return " OR ".join(fallback)
+        return " OR ".join(tokens[:24])
+
+    def index_chunks(self, run_id: str, chunks: list[dict[str, Any]]) -> int:
+        """Persist document chunks into relational storage and the FTS5 BM25 index."""
+        if not chunks:
+            return 0
+        now = utc_now_iso()
+        with self.connect() as conn:
+            for chunk in chunks:
+                conn.execute(
+                    """
+                    INSERT OR REPLACE INTO chunks (
+                        chunk_id, run_id, source_id, filename, page_or_slide,
+                        chunk_index, title, content, sha256, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        chunk["chunk_id"],
+                        run_id,
+                        chunk["source_id"],
+                        chunk["filename"],
+                        chunk.get("page_or_slide"),
+                        int(chunk.get("chunk_index", 0)),
+                        chunk.get("title", chunk["filename"]),
+                        chunk["content"],
+                        chunk.get("sha256"),
+                        now,
+                    ),
+                )
+                conn.execute(
+                    "DELETE FROM chunks_fts WHERE chunk_id = ? AND run_id = ?",
+                    (chunk["chunk_id"], run_id),
+                )
+                conn.execute(
+                    """
+                    INSERT INTO chunks_fts (chunk_id, run_id, source_id, title, content)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        chunk["chunk_id"],
+                        run_id,
+                        chunk["source_id"],
+                        chunk.get("title", chunk["filename"]),
+                        chunk["content"],
+                    ),
+                )
+        return len(chunks)
+
+    def search_fts(self, run_id: str, query: str, *, limit: int = 10) -> list[dict[str, Any]]:
+        """Run BM25 full-text search scoped strictly to a single run_id."""
+        fts_query = self.build_safe_fts_query(query)
+        if not fts_query:
+            return []
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT c.chunk_id, c.source_id, c.filename, c.page_or_slide,
+                       c.chunk_index, c.title, c.content, c.sha256,
+                       bm25(chunks_fts) AS bm25_score
+                FROM chunks_fts
+                JOIN chunks c ON c.chunk_id = chunks_fts.chunk_id AND c.run_id = chunks_fts.run_id
+                WHERE chunks_fts.run_id = ? AND chunks_fts MATCH ?
+                ORDER BY bm25(chunks_fts) ASC
+                LIMIT ?
+                """,
+                (run_id, fts_query, limit),
+            ).fetchall()
+        return [
+            {
+                "chunk_id": r["chunk_id"],
+                "source_id": r["source_id"],
+                "filename": r["filename"],
+                "page_or_slide": r["page_or_slide"],
+                "chunk_index": r["chunk_index"],
+                "title": r["title"],
+                "content": r["content"],
+                "sha256": r["sha256"],
+                "bm25_score": float(r["bm25_score"]),
+            }
+            for r in rows
+        ]
+
+    def list_chunks_for_run(self, run_id: str, *, limit: int = 20) -> list[dict[str, Any]]:
+        """Return ordered chunks for a run (used as fallback if FTS query has no lexical hits)."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT chunk_id, source_id, filename, page_or_slide, chunk_index, title, content, sha256
+                FROM chunks
+                WHERE run_id = ?
+                ORDER BY filename ASC, COALESCE(page_or_slide, 0) ASC, chunk_index ASC
+                LIMIT ?
+                """,
+                (run_id, limit),
+            ).fetchall()
+        return [dict(r) for r in rows]
