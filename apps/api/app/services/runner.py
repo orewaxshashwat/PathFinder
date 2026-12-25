@@ -11,9 +11,12 @@ from app.agents.m2_graph import M2AgentState, M2Workflow
 from app.core.config import Settings
 from app.core.context import RequestSecrets, bind_request_secrets
 from app.core.security import ValidatedUpload
+from app.profiler.github_client import GitHubClient, GitHubClientError
+from app.profiler.schemas import RepoBlueprint
 from app.providers.llm_router import LLMRouter
 from app.retrieval.embeddings import DefaultEmbeddingProvider, Embedder
 from app.retrieval.hybrid_rag import HybridRAG
+from app.retrieval.tinyfish import TinyFetchClient, TinySearchClient
 from app.storage.chroma import ChromaStore
 from app.storage.sqlite import SQLiteStore
 
@@ -92,6 +95,9 @@ class RunOrchestrator:
         llm_router: LLMRouter | None = None,
         embedder: Embedder | None = None,
         checkpoint_manager: CheckpointManager | None = None,
+        github_client: GitHubClient | None = None,
+        tinysearch_client: TinySearchClient | None = None,
+        tinyfetch_client: TinyFetchClient | None = None,
     ) -> None:
         self.sqlite = sqlite
         self.chroma = chroma
@@ -100,6 +106,9 @@ class RunOrchestrator:
         self.llm_router = llm_router or LLMRouter(self.settings)
         self.embedder: Embedder = embedder or DefaultEmbeddingProvider(self.settings)
         self.hybrid_rag = HybridRAG(sqlite=sqlite, chroma=chroma, embedder=self.embedder)
+        self.github_client = github_client or GitHubClient(sqlite=sqlite)
+        self.tinysearch_client = tinysearch_client or TinySearchClient(self.settings)
+        self.tinyfetch_client = tinyfetch_client or TinyFetchClient(self.settings)
         self.checkpoint_manager = checkpoint_manager or CheckpointManager(
             self.settings.checkpoint_sqlite_path
         )
@@ -313,11 +322,134 @@ class RunOrchestrator:
                 )
 
                 source_hashes = [u["sha256"] for u in upload_summaries if u.get("sha256")]
-                if uploads:
+                all_uploads_to_index: list[ValidatedUpload] = list(uploads)
+                local_source_id_by_sha = dict(source_id_by_sha)
+
+                repo_blueprint: RepoBlueprint | None = None
+                if repo_url:
+                    try:
+                        repo_blueprint = await self.github_client.fetch_and_profile(
+                            repo_url,
+                            is_private_repo=is_private_repo,
+                            github_token=secrets.github_token,
+                        )
+                        await self._emit(
+                            run_id=run_id,
+                            event_type="repo_profiled",
+                            node_name="repo_profiler",
+                            message=(
+                                f"Loaded cached blueprint for {repo_blueprint.owner}/{repo_blueprint.repo} "
+                                f"at {repo_blueprint.commit_sha[:8]} (0 fetch calls)."
+                                if repo_blueprint.cache_hit
+                                else f"Profiled {repo_blueprint.profiled_files}/{repo_blueprint.total_files} files "
+                                f"in {repo_blueprint.owner}/{repo_blueprint.repo} via {repo_blueprint.profiler_backend}."
+                            ),
+                            payload={
+                                "repo_url": repo_blueprint.repo_url,
+                                "commit_sha": repo_blueprint.commit_sha,
+                                "tree_sha": repo_blueprint.tree_sha,
+                                "is_private": repo_blueprint.is_private,
+                                "cache_hit": repo_blueprint.cache_hit,
+                                "private_cache_bypassed": repo_blueprint.is_private,
+                                "total_files": repo_blueprint.total_files,
+                                "profiled_files": repo_blueprint.profiled_files,
+                                "languages": repo_blueprint.languages,
+                                "profiler_backend": repo_blueprint.profiler_backend,
+                            },
+                        )
+                    except GitHubClientError as exc:
+                        await self._emit(
+                            run_id=run_id,
+                            event_type="stage_warning",
+                            node_name="repo_profiler",
+                            message=f"Repository profiling degraded: {exc}",
+                            payload={
+                                "status_code": exc.status_code,
+                                "rate_limit_remaining": exc.rate_limit_remaining,
+                            },
+                        )
+
+                if doc_url:
+                    fetch_resp = await self.tinyfetch_client.fetch_urls([doc_url])
+                    fetched_ok = [d for d in fetch_resp.documents if d.ok]
+                    for doc in fetched_ok:
+                        adapted = doc.to_validated_upload()
+                        src_id = uuid4().hex
+                        local_source_id_by_sha[adapted.sha256] = src_id
+                        if adapted.sha256 not in source_hashes:
+                            source_hashes.append(adapted.sha256)
+                        all_uploads_to_index.append(adapted)
+                        await asyncio.to_thread(
+                            self.sqlite.add_source,
+                            source_id=src_id,
+                            run_id=run_id,
+                            source_type="web_fetch",
+                            title=doc.title,
+                            uri_or_filename=doc.url,
+                            sha256=adapted.sha256,
+                            metadata={"char_count": doc.char_count},
+                        )
+                    await self._emit(
+                        run_id=run_id,
+                        event_type="urls_fetched",
+                        node_name="tinyfetch",
+                        message=(
+                            f"Fetched {len(fetched_ok)} URL(s) into Markdown for hybrid indexing."
+                            if fetched_ok
+                            else f"TinyFetch returned no content ({fetch_resp.error or 'empty'})."
+                        ),
+                        payload={
+                            "fetched_count": len(fetched_ok),
+                            "blocked_urls": fetch_resp.blocked_urls,
+                            "degraded": fetch_resp.degraded,
+                        },
+                    )
+
+                web_search_results: list[dict[str, Any]] = []
+                should_search = bool(self.settings.tinyfish_api_key.strip()) or mode == "literature"
+                if should_search:
+                    search_category = "research_paper" if mode == "literature" else "web"
+                    search_resp = await self.tinysearch_client.search(
+                        query,
+                        category=search_category,
+                        max_results=6,
+                    )
+                    web_search_results = [item.model_dump(mode="json") for item in search_resp.results]
+                    for item in search_resp.results:
+                        await asyncio.to_thread(
+                            self.sqlite.add_source,
+                            source_id=uuid4().hex,
+                            run_id=run_id,
+                            source_type="tinysearch",
+                            title=item.title,
+                            uri_or_filename=item.url,
+                            metadata={
+                                "category": search_category,
+                                "source": item.source,
+                                "published_date": item.published_date,
+                            },
+                        )
+                    await self._emit(
+                        run_id=run_id,
+                        event_type="web_searched",
+                        node_name="tinysearch",
+                        message=(
+                            f"Discovered {len(web_search_results)} {search_category} source(s) via TinySearch."
+                            if web_search_results
+                            else f"TinySearch returned no results ({search_resp.error or 'empty'})."
+                        ),
+                        payload={
+                            "category": search_category,
+                            "results_count": len(web_search_results),
+                            "degraded": search_resp.degraded,
+                        },
+                    )
+
+                if all_uploads_to_index:
                     index_stats = await self.hybrid_rag.index_uploads(
                         run_id=run_id,
-                        uploads=uploads,
-                        source_id_by_sha=source_id_by_sha,
+                        uploads=all_uploads_to_index,
+                        source_id_by_sha=local_source_id_by_sha,
                     )
                     await self._emit(
                         run_id=run_id,
@@ -357,9 +489,11 @@ class RunOrchestrator:
                     "query": query,
                     "repo_url": repo_url,
                     "doc_url": doc_url,
-                    "is_private_repo": is_private_repo,
+                    "is_private_repo": bool(repo_blueprint.is_private) if repo_blueprint else is_private_repo,
                     "response_language": response_language,
                     "source_hashes": source_hashes,
+                    "repo_blueprint_summary": repo_blueprint.to_compact_summary() if repo_blueprint else "",
+                    "web_search_results": web_search_results,
                     "provider_attempts": [],
                 }
                 final_state = await self.workflow.execute(
@@ -370,6 +504,8 @@ class RunOrchestrator:
                     run_id=run_id,
                     final_state=final_state,
                     upload_summaries=upload_summaries,
+                    repo_blueprint=repo_blueprint,
+                    web_search_results=web_search_results,
                 )
         except asyncio.CancelledError:
             await asyncio.to_thread(
@@ -456,17 +592,22 @@ class RunOrchestrator:
         run_id: str,
         final_state: M2AgentState,
         upload_summaries: list[dict[str, Any]],
+        repo_blueprint: RepoBlueprint | None = None,
+        web_search_results: list[dict[str, Any]] | None = None,
     ) -> None:
         degraded = bool(final_state.get("degraded", False))
         chunks = final_state.get("retrieved_chunks") or []
+        effective_web_results = (
+            web_search_results if web_search_results is not None else (final_state.get("web_search_results") or [])
+        )
         provider_used = str(final_state.get("provider_used") or "unknown")
         model_used = str(final_state.get("model_used") or "unknown")
         markdown_report = str(final_state.get("synthesis_markdown") or "")
-        grounding_score = 1.0 if (not degraded or chunks) else 0.0
+        grounding_score = 1.0 if (not degraded or chunks or repo_blueprint or effective_web_results) else 0.0
 
         deliverable = {
-            "contract_version": "2.0.0-m2",
-            "milestone_stage": "M2_HYBRID_RAG_PIPELINE",
+            "contract_version": "2.0.0-m3",
+            "milestone_stage": "M3_PROFILER_TINYFISH_PIPELINE",
             "mode": final_state.get("mode"),
             "intent": final_state.get("intent"),
             "sub_queries": final_state.get("sub_queries") or [],
@@ -476,6 +617,8 @@ class RunOrchestrator:
             "response_language": final_state.get("response_language"),
             "private_cache_bypassed": bool(final_state.get("is_private_repo", False)),
             "retrieval_mode": final_state.get("retrieval_mode", "empty"),
+            "repo_blueprint": repo_blueprint.model_dump(mode="json") if repo_blueprint else None,
+            "web_sources": effective_web_results,
             "evidence": chunks,
             "uploads": upload_summaries,
             "provider_used": provider_used,

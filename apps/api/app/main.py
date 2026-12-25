@@ -8,8 +8,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.agents.checkpoint import CheckpointManager
 from app.core.config import Settings, get_settings
+from app.profiler.github_client import GitHubClient
 from app.providers.llm_router import LLMRouter
 from app.retrieval.embeddings import Embedder
+from app.retrieval.tinyfish import TinyFetchClient, TinySearchClient
 from app.routes import health, runs
 from app.services.runner import RunEventBus, RunOrchestrator
 from app.storage.chroma import ChromaStore
@@ -22,6 +24,9 @@ def create_app(
     chroma_store: ChromaStore | None = None,
     llm_router: LLMRouter | None = None,
     embedder: Embedder | None = None,
+    github_client: GitHubClient | None = None,
+    tinysearch_client: TinySearchClient | None = None,
+    tinyfetch_client: TinyFetchClient | None = None,
 ) -> FastAPI:
     """Construct and configure the PathFinder FastAPI application."""
     cfg = settings or get_settings()
@@ -43,6 +48,9 @@ def create_app(
             llm_router=llm_router,
             embedder=embedder,
             checkpoint_manager=checkpoint_manager,
+            github_client=github_client,
+            tinysearch_client=tinysearch_client,
+            tinyfetch_client=tinyfetch_client,
         )
 
         app.state.sqlite = sqlite
