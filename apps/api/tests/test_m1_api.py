@@ -8,12 +8,15 @@ import time
 
 import chromadb
 from fastapi.testclient import TestClient
+import httpx
 import pytest
 
 from app.core.config import Settings
 from app.main import create_app
+from app.profiler.github_client import GitHubClient
 from app.providers.llm_router import LLMRouter
 from app.providers.schemas import LLMRequest, ProviderCandidate, ProviderRawResult
+from app.retrieval.tinyfish import TinyFetchClient, TinySearchClient
 from app.storage.chroma import ChromaStore
 from app.storage.sqlite import SQLiteStore
 
@@ -50,7 +53,18 @@ def _make_test_client(tmp_path: Path, **setting_overrides) -> tuple[TestClient, 
         client=chromadb.EphemeralClient(chromadb.config.Settings(anonymized_telemetry=False))
     )
     llm_router = LLMRouter(settings, backend=_DeterministicTestBackend(), retry_base_delay_seconds=0.0)
-    app = create_app(settings=settings, chroma_store=chroma_store, llm_router=llm_router)
+    offline_transport = httpx.MockTransport(lambda request: httpx.Response(404, json={"message": "offline test stub"}))
+    github_client = GitHubClient(transport=offline_transport)
+    tinysearch_client = TinySearchClient(settings, transport=offline_transport)
+    tinyfetch_client = TinyFetchClient(settings, resolve_dns=False, transport=offline_transport)
+    app = create_app(
+        settings=settings,
+        chroma_store=chroma_store,
+        llm_router=llm_router,
+        github_client=github_client,
+        tinysearch_client=tinysearch_client,
+        tinyfetch_client=tinyfetch_client,
+    )
     return TestClient(app), settings
 
 
@@ -236,7 +250,7 @@ def test_json_run_lifecycle_sse_and_ram_only_secrets(tmp_path: Path) -> None:
         assert detail["status"] == "completed"
         assert detail["repo_url"] == "https://github.com/octocat/Hello-World"
         assert detail["is_private_repo"] is True
-        assert detail["artifact"]["deliverable"]["milestone_stage"] == "M2_HYBRID_RAG_PIPELINE"
+        assert detail["artifact"]["deliverable"]["milestone_stage"] == "M3_PROFILER_TINYFISH_PIPELINE"
 
         # Verify zero secret persistence anywhere in SQLite.
         conn = sqlite3.connect(str(settings.sqlite_path))
