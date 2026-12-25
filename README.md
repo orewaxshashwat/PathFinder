@@ -1,10 +1,28 @@
 # PathFinder 2.0
 
-**Verifiable Research-to-Code Engine** — Python FastAPI + Bounded LangGraph + Rust (`PyO3`) + Next.js.
+**An AI research and coding assistant that checks its own facts instead of guessing.**
 
-PathFinder bridges research discovery and practical implementation with deterministic repository profiling, hybrid retrieval, grounding verification, and quota-resilient multi-LLM routing.
+When you give PathFinder a GitHub repository, research paper(s), or a technical question, most AI tools just skim a summary and sometimes make things up—fake links, nonexistent files, or vague advice. PathFinder works like a careful researcher:
 
-> **Architecture Blueprint:** See the frontend API spec in [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
+1. **Reads first:** Maps out real repository files, dependencies, code symbols, papers, and web sources *before* asking the AI anything.
+2. **Shows its proof:** Every recommendation points to the exact file, page/slide, or URL it came from.
+3. **Double-checks itself:** Verifies cited paths, symbols, and URLs deterministically and surfaces a real **Grounding Score**.
+4. **Finds the gaps:** Spots missing concepts, prerequisite jumps, contradictions, and Paper ↔ Repo implementation gaps—with an ordered bridge/reading path and real links to fill them *(Milestone 4)*.
+5. **Remembers verified answers:** Saves high-trust, public results so future similar questions finish faster and refine intelligently over time—and keeps working in 0-Token offline mode if all AI providers hit rate limits.
+
+> **Technical Stack:** Python 3.14 (FastAPI + Bounded LangGraph + SQLite WAL/FTS5 + ChromaDB) + Rust (`PyO3` / `maturin`) + Next.js (TypeScript)  
+> **Frontend Contract:** See [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
+
+---
+
+## 4-Layer Anti-Hallucination Shield
+
+| Layer | Mechanism | Goal |
+| :--- | :--- | :--- |
+| **1. Ground Truth Before AI** | GitHub REST API, `RepoBlueprint`, `commit_sha` / `file_shas`, static AST & import graph, TinySearch/TinyFetch | Model never guesses what files, symbols, or URLs exist |
+| **2. Cited Hybrid Retrieval** | SQLite FTS5 (BM25) + SHA-256 isolated ChromaDB fused via Reciprocal Rank Fusion (`k=60`) | Exact `[file · p.X]` provenance tags instead of unranked dumps |
+| **3. Deterministic Grounding Audit** | Mechanical check of every cited file path, symbol, document, and URL *(M4)* | Real `grounding_score` that catches and flags unverified claims |
+| **4. Verified-Only Knowledge Cache** | Only public, non-degraded, high-score runs enter cache; stale refs caught via blob-SHA delta diffing *(M4 + M5)* | Never recycles hallucinations or stale repo plans |
 
 ---
 
@@ -14,41 +32,69 @@ PathFinder bridges research discovery and practical implementation with determin
 PathFinder/
 ├── apps/
 │   ├── api/                 # FastAPI + LangGraph + SQLite FTS5 + ChromaDB backend
+│   │   └── app/
+│   │       ├── core/        # Typed settings, RAM-only secret ContextVar, SSRF & upload guards
+│   │       ├── profiler/    # RepoProfiler Protocol, GitHub REST client, AST & blast radius
+│   │       ├── providers/   # 4-tier LLM router (BYOK -> Gemini -> Groq -> OpenRouter -> Ollama -> 0-Token)
+│   │       ├── retrieval/   # PDF/PPTX/TXT loaders, chunker, Hybrid RRF RAG, TinySearch/TinyFetch
+│   │       ├── agents/      # Checkpointed LangGraph workflows (AsyncSqliteSaver)
+│   │       ├── storage/     # SQLite WAL + FTS5 & SHA-256 isolated ChromaDB collections
+│   │       ├── routes/      # REST & SSE endpoints (/health, /api/v1/runs)
+│   │       └── services/    # Async run orchestrator & live SSE event bus
 │   └── web/                 # Next.js + TypeScript frontend (UI workspace)
-├── crates/                  # Rust PyO3 native extension crates (Milestone 5)
-├── docs/                    # Architecture PDF & frozen API contracts
-├── .env.example
-└── LICENSE
+├── crates/                  # Rust PyO3 native extension (Milestone 5: AST, petgraph, delta diffing)
+├── docs/                    # Architecture blueprint & frozen OpenAPI/SSE contract
+├── evals/                   # Anti-hallucination & failover benchmark harness (Milestone 4)
+├── requirements.txt
+└── .env.example
 ```
+
+---
 
 ## Milestone Progress
 
-- [x] **M1 — Foundation & Contracts:** Clean monorepo scaffold, SQLite WAL + FTS5 schema, isolated SHA-256 Chroma collections, SSRF & upload guards, RAM-only secret context (`X-LLM-Api-Key`, `X-GitHub-Token`), async job runner + SSE streaming (`/api/v1/runs`), and `pytest` verification.
-- [x] **M2 — LLM Gateway & Hybrid RAG:** BYOK $\rightarrow$ Gemini $\rightarrow$ Groq $\rightarrow$ OpenRouter $\rightarrow$ Ollama $\rightarrow$ 0-Token Evidence Workbench failover, section-aware PDF/PPTX/TXT loaders, SQLite FTS5 + Chroma RRF search, durable LangGraph `AsyncSqliteSaver` checkpointing, `POST /api/v1/runs/{run_id}/resume`, and root `requirements.txt`.
-- [ ] **M3 — GitHub Profiler & TinyFish:** Public/private repo tree + AST extraction, TinySearch + TinyFetch integration.
-- [ ] **M4 — Bounded Agent, Verifier & PDF:** Anti-bluff Pydantic contracts, deterministic path/citation verifier, `fpdf2` PDF + BibTeX export, `evals/`.
-- [ ] **M5 — Rust `PyO3` Core + Benchmarks:** Parallel AST & Blast-Radius crate (`crates/pathfinder_core`).
+- [x] **M1 — Foundation & Contracts:** Monorepo scaffold, SQLite WAL + FTS5 schema, SHA-256 isolated ChromaDB collections, SSRF & upload guards (20 MB cap, magic signatures), RAM-only secret context (`X-LLM-Api-Key`, `X-GitHub-Token`), async job runner + SSE streaming (`/api/v1/runs`), and `pytest` suite.
+- [x] **M2 — Tiered LLM Gateway & Hybrid RAG:** Automatic failover (`BYOK -> Gemini -> Groq -> OpenRouter -> Ollama -> 0-Token Evidence Workbench`), section-aware PDF/PPTX/TXT loaders, SQLite FTS5 + Chroma RRF search (`k=60`), durable LangGraph `AsyncSqliteSaver` checkpointing, and `POST /api/v1/runs/{run_id}/resume`.
+- [x] **M3 — GitHub Profiler, Static AST/Blast-Radius & TinyFish:** `RepoProfiler` Protocol, frozen `RepoBlueprint` (with `commit_sha`, `tree_sha`, and per-file Git blob `file_shas`), Python stdlib `ast` + manifest parsers (`pyproject.toml`, `requirements*.txt`, `package.json`, `Cargo.toml`, `go.mod`) + JS/TS scanner, iterative BFS blast-radius graph, GitHub REST client (commit-SHA cache + `private: true` defense-in-depth override), and SSRF-guarded TinySearch & TinyFetch clients (**33/33 tests passing** + live verified).
+- [ ] **M4 — Bounded Agent, Grounding Verifier, Learning Gap Engine, Knowledge Cache & Export:**
+  - Multi-repo input (`repo_urls`, up to 3 repos) + strict Pydantic `SoftwarePlan`, `LiteratureReport`, and `GapReport`
+  - **Gap Analysis Engine:** Detects `coverage`, `prerequisite`, `contradiction`, and `Paper <-> Repo` implementation gaps, with an ordered **Bridge Path / Reading Order** and bounded TinySearch bridge links
+  - Deterministic **Grounding Verifier** (paths, symbols, URLs -> `grounding_score`)
+  - **Verified-Only Public Knowledge Cache** (`HIT_EXACT` / `HIT_REFINE` / `MISS`) behind `KnowledgeMatcher` Protocol
+  - `fpdf2` PDF report & BibTeX export + `evals/` benchmark harness
+- [ ] **M5 — Rust `PyO3` Core & Benchmarks:** Native `crates/pathfinder_core` (`ignore`, `tree-sitter`, `petgraph`, `rayon`) implementing `RepoProfiler` and `KnowledgeMatcher` + blob-SHA delta diffing, benchmarked against pure Python.
+
+---
+
+## Security & Privacy Guarantees
+
+- **RAM-Only Secrets:** User API keys (`X-LLM-Api-Key`) and GitHub PATs (`X-GitHub-Token`) exist strictly in request-scoped `ContextVar` memory—never saved to SQLite, checkpoints, or logs.
+- **Private Repo Isolation:** If either the caller sets `is_private_repo=true` *or* GitHub metadata returns `private: true`, shared caches are forcibly bypassed.
+- **SSRF & Upload Safety:** External URLs enforce `https://` and reject private/internal IPs (with DNS resolution before TinyFetch). Uploads stream-validate extensions, binary magic signatures, path safety, and total byte caps.
 
 ---
 
 ## Quick Start (Backend API)
 
 Install dependencies from the repo root (or `apps/api/requirements.txt`):
+
 ```bash
 pip install -r requirements.txt
 ```
 
-Then start the API server:
+Configure `.env` and start the API server:
+
 ```bash
+cp .env.example .env   # Add any API keys you want configured
 cd apps/api
-cp ../../.env.example ../../.env   # Add any API keys you want configured
 uvicorn app.main:app --reload --port 8000
 ```
 
-Run tests:
+Run the test suite:
+
 ```bash
 cd apps/api
-pytest
+pytest -v
 ```
 
 Open interactive OpenAPI docs at `http://localhost:8000/docs`.
