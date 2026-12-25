@@ -28,6 +28,8 @@ class M2AgentState(TypedDict, total=False):
     is_private_repo: bool
     response_language: str
     source_hashes: list[str]
+    repo_blueprint_summary: str
+    web_search_results: list[dict[str, Any]]
     retrieval_mode: str
     retrieved_chunks: list[dict[str, Any]]
     intent: str
@@ -83,6 +85,19 @@ def _build_zero_token_workbench(state: M2AgentState, attempts: list[dict[str, An
         lines.append(f"- **Repository URL:** `{repo_url}`")
     if doc_url:
         lines.append(f"- **Reference URL:** `{doc_url}`")
+
+    blueprint_summary = (state.get("repo_blueprint_summary") or "").strip()
+    if blueprint_summary:
+        lines.extend(["", "## Deterministic Repository Blueprint (0 Tokens)", "", blueprint_summary])
+
+    web_results = state.get("web_search_results") or []
+    if web_results:
+        lines.extend(["", "## Discovered Papers & Web Sources (TinySearch)", ""])
+        for idx, item in enumerate(web_results, start=1):
+            title = item.get("title") or item.get("url") or f"Result {idx}"
+            url = item.get("url") or ""
+            snippet = (item.get("snippet") or "").strip()
+            lines.append(f"{idx}. **[{title}]({url})**" + (f" — {snippet[:260]}" if snippet else ""))
 
     lines.extend(["", "## Top Retrieved Evidence Passages", ""])
     if chunks:
@@ -285,6 +300,17 @@ class M2Workflow:
                 )
 
             evidence_block = _format_evidence_context(state.get("retrieved_chunks") or [])
+            blueprint_summary = (state.get("repo_blueprint_summary") or "").strip()
+            web_results = state.get("web_search_results") or []
+            web_block = (
+                "\n".join(
+                    f"- [{item.get('title', item.get('url', 'Source'))}]({item.get('url', '')}): "
+                    f"{(item.get('snippet') or '')[:300]}"
+                    for item in web_results[:8]
+                )
+                if web_results
+                else "No external web/paper search results were retrieved."
+            )
             language = state.get("response_language", "English")
             intent = state.get("intent", "theoretical")
 
@@ -294,9 +320,13 @@ class M2Workflow:
                 f"Classified Intent: {intent}\n"
                 f"Repository URL: {state.get('repo_url') or 'None'}\n"
                 f"Reference Doc URL: {state.get('doc_url') or 'None'}\n\n"
-                "Ground every factual claim strictly in the retrieved evidence below and cite sources inline "
-                "using their exact bracket label (for example `[paper.pdf · p.2]`). If evidence is missing, "
-                "state explicitly what is missing instead of guessing.\n\n"
+                "Ground every factual claim strictly in the deterministic repository blueprint, "
+                "discovered URLs, and retrieved evidence below. Cite documents inline using their "
+                "exact bracket label (for example `[paper.pdf · p.2]`), cite only file paths and "
+                "symbols present in the Repository Blueprint, and cite only URLs listed below. "
+                "If evidence is missing, state explicitly what is missing instead of guessing.\n\n"
+                f"Repository Blueprint:\n{blueprint_summary or 'No GitHub repository profiled for this run.'}\n\n"
+                f"Discovered Papers / Web Sources (TinySearch):\n{web_block}\n\n"
                 f"Retrieved Evidence:\n{evidence_block}"
             )
 
