@@ -16,14 +16,19 @@ class HealthResponse(BaseModel):
     providers: dict[str, bool]
 
 
+MAX_REPOS_PER_RUN = 3
+
+
 class RunCreateRequest(BaseModel):
-    """JSON payload for creating a codebase or URL-only literature run."""
+    """JSON payload for creating a codebase, multi-repo, or URL-only literature run."""
 
     mode: RunMode = "codebase"
     query: str = Field(min_length=3, max_length=10_000)
     repo_url: str | None = Field(default=None, max_length=2048)
+    repo_urls: list[str] = Field(default_factory=list, max_length=MAX_REPOS_PER_RUN)
     doc_url: str | None = Field(default=None, max_length=2048)
     is_private_repo: bool = False
+    force_refresh: bool = False
     response_language: str = Field(default="English", min_length=2, max_length=64)
 
 
