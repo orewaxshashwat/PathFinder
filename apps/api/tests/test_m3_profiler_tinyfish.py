@@ -385,7 +385,7 @@ def test_end_to_end_m3_run_profiles_repo_fetches_url_and_searches(tmp_path: Path
 
         detail = client.get(f"/api/v1/runs/{run_id}").json()
         deliverable = detail["artifact"]["deliverable"]
-        assert deliverable["milestone_stage"] == "M3_PROFILER_TINYFISH_PIPELINE"
+        assert deliverable["milestone_stage"] == "M4_AGENT_VERIFIER_GAP_PIPELINE"
         assert deliverable["repo_blueprint"]["commit_sha"] == "9999888877776666"
         assert "RateLimitGuard" in deliverable["repo_blueprint"]["file_profiles"]["app/main.py"]["symbols"][0]["name"]
         assert len(deliverable["web_sources"]) == 1
