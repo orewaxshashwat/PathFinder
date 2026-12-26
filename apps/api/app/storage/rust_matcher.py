@@ -105,16 +105,17 @@ class RustKnowledgeMatcher:
             )
 
         repos = [(bp.repo_url, bp.commit_sha, bp.file_shas) for bp in repo_blueprints]
-        raw = self._core.match_knowledge_cache_native(
+        cand_list = candidates if isinstance(candidates, list) else list(candidates)
+        raw = self._core.match_knowledge_cache_dicts(
             query,
             repos,
             list(doc_hashes),
-            _to_candidate_tuples(candidates),
+            cand_list,
         )
         decision = _decision_from_native(raw)
         matched_entry: dict[str, Any] | None = None
         if decision.cache_key is not None:
-            for c in candidates:
+            for c in cand_list:
                 if str(c.get("cache_key") or "") == decision.cache_key:
                     matched_entry = dict(c)
                     break

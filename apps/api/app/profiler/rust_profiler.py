@@ -8,8 +8,6 @@ from app.profiler.protocol import RepoProfiler
 from app.profiler.python_profiler import (
     PythonStaticProfiler,
     _extract_manifest_dependencies,
-    _resolve_js_import,
-    _resolve_python_import,
     detect_language,
     is_manifest_path,
 )
@@ -17,7 +15,7 @@ from app.profiler.schemas import BlastRadiusReport, FileEntry, FileProfile, Repo
 
 
 class RustHybridProfiler:
-    """Uses native Rust (rayon + petgraph + sha2) with zero-JSON PyO3 native types."""
+    """Uses native Rust (rayon + petgraph + sha2) with zero-JSON one-shot PyO3 native types."""
 
     def __init__(self) -> None:
         core = load_rust_core()
@@ -33,6 +31,32 @@ class RustHybridProfiler:
         payload = file_shas if isinstance(file_shas, dict) else dict(file_shas)
         return str(self._core.compute_tree_sha_native(payload))
 
+    def build_blast_graph(self, reverse_import_graph: Mapping[str, Sequence[str]]) -> object:
+        """Build a stateful integer-indexed petgraph graph for fast repeated BFS queries."""
+        graph_dict = (
+            reverse_import_graph
+            if isinstance(reverse_import_graph, dict)
+            else {k: list(v) for k, v in reverse_import_graph.items()}
+        )
+        return self._core.RustBlastGraph(graph_dict)
+
+    def compute_blast_radius_with_graph(
+        self,
+        graph: object,
+        seed_files: Sequence[str],
+        *,
+        max_depth: int = 3,
+    ) -> BlastRadiusReport:
+        seeds_out, direct, transitive, sorted_depths = graph.query(  # type: ignore[attr-defined]
+            list(seed_files), int(max_depth)
+        )
+        return BlastRadiusReport.model_construct(
+            seed_files=seeds_out,
+            direct_dependents=direct,
+            transitive_dependents=transitive,
+            depths=dict(sorted_depths),
+        )
+
     def compute_blast_radius(
         self,
         reverse_import_graph: Mapping[str, Sequence[str]],
@@ -45,17 +69,16 @@ class RustHybridProfiler:
             if isinstance(reverse_import_graph, dict)
             else {k: list(v) for k, v in reverse_import_graph.items()}
         )
-        seeds_out, direct, transitive, depths = self._core.compute_blast_radius_native(
+        seeds_out, direct, transitive, sorted_depths = self._core.compute_blast_radius_native(
             graph_dict,
             list(seed_files),
             int(max_depth),
         )
-        ordered_depths = dict(sorted(depths.items(), key=lambda kv: (kv[1], kv[0])))
-        return BlastRadiusReport(
+        return BlastRadiusReport.model_construct(
             seed_files=seeds_out,
             direct_dependents=direct,
             transitive_dependents=transitive,
-            depths=ordered_depths,
+            depths=dict(sorted_depths),
         )
 
     def profile_repository(
@@ -86,14 +109,6 @@ class RustHybridProfiler:
                 manifests.append(entry.path)
 
         all_files_set = set(files)
-        module_suffix_index: dict[str, list[str]] = defaultdict(list)
-        for path in files:
-            if not path.endswith(".py"):
-                continue
-            parts = path.split("/")
-            for idx in range(len(parts)):
-                module_suffix_index["/".join(parts[idx:])].append(path)
-
         dependencies: dict[str, list[str]] = {}
         for mpath in manifests:
             content = file_contents.get(mpath)
@@ -111,46 +126,28 @@ class RustHybridProfiler:
             if lang in supported:
                 batch_input.append((path, file_shas.get(path, ""), lang, file_contents[path]))
 
-        native_profiles = self._core.profile_files_native(batch_input)
+        native_profiles, import_graph, reverse_import_graph, tree_sha = (
+            self._core.profile_repository_native(files, batch_input, file_shas)
+        )
 
-        import_graph: dict[str, list[str]] = {}
-        reverse_sets: dict[str, set[str]] = defaultdict(set)
-        final_profiles: dict[str, FileProfile] = {}
-
-        for path, sha, lang, line_count, raw_symbols, raw_imports, py_specs in native_profiles:
-            internal_targets: set[str] = set()
-            if lang == "python":
-                for level, mod in py_specs:
-                    resolved = _resolve_python_import(path, level, mod, all_files_set, module_suffix_index)
-                    if resolved:
-                        internal_targets.add(resolved)
-            elif lang in {"typescript", "javascript"}:
-                for spec in raw_imports:
-                    resolved = _resolve_js_import(path, spec, all_files_set)
-                    if resolved:
-                        internal_targets.add(resolved)
-
-            sorted_targets = sorted(internal_targets)
-            if sorted_targets:
-                import_graph[path] = sorted_targets
-                for target in sorted_targets:
-                    reverse_sets[target].add(path)
-
-            final_profiles[path] = FileProfile(
+        # Safe internal boundary: tuples come directly from strongly-typed Rust structs.
+        final_profiles: dict[str, FileProfile] = {
+            path: FileProfile.model_construct(
                 path=path,
                 sha=sha,
                 language=lang,
                 line_count=line_count,
                 symbols=[
-                    SymbolInfo(name=name, kind=kind, line_start=line_start, line_end=line_end)
+                    SymbolInfo.model_construct(
+                        name=name, kind=kind, line_start=line_start, line_end=line_end
+                    )
                     for name, kind, line_start, line_end in raw_symbols
                 ],
                 raw_imports=raw_imports,
-                internal_imports=sorted_targets,
+                internal_imports=internal_imports,
             )
-
-        reverse_import_graph = {target: sorted(deps) for target, deps in sorted(reverse_sets.items())}
-        tree_sha = self.compute_tree_sha(file_shas)
+            for path, sha, lang, line_count, raw_symbols, raw_imports, internal_imports in native_profiles
+        }
 
         return RepoBlueprint(
             repo_url=repo_url,

@@ -173,15 +173,29 @@ def main() -> None:
         rounds=5,
     )
 
-    # 2. Blast-radius BFS (1,500-node graph)
+    # 2. Blast-radius BFS (1,500-node graph: depth 8 cold/indexed + full DAG traversal)
     rev_graph = _make_blast_graph(1500)
     br_py = compute_blast_radius(rev_graph, ["src/node_0.py"], max_depth=8)
     br_rs = rs_profiler.compute_blast_radius(rev_graph, ["src/node_0.py"], max_depth=8)
     assert br_py.direct_dependents == br_rs.direct_dependents
     assert br_py.transitive_dependents == br_rs.transitive_dependents
 
-    br_py_ms = _bench_ms(lambda: compute_blast_radius(rev_graph, ["src/node_0.py"], max_depth=8), rounds=20)
-    br_rs_ms = _bench_ms(lambda: rs_profiler.compute_blast_radius(rev_graph, ["src/node_0.py"], max_depth=8), rounds=20)
+    blast_graph = rs_profiler.build_blast_graph(rev_graph)
+    br_rs_idx = rs_profiler.compute_blast_radius_with_graph(blast_graph, ["src/node_0.py"], max_depth=8)
+    assert br_rs_idx == br_py
+
+    br_py_d8_ms = _bench_ms(lambda: compute_blast_radius(rev_graph, ["src/node_0.py"], max_depth=8), rounds=20)
+    br_rs_cold_ms = _bench_ms(lambda: rs_profiler.compute_blast_radius(rev_graph, ["src/node_0.py"], max_depth=8), rounds=20)
+    br_rs_idx_d8_ms = _bench_ms(
+        lambda: rs_profiler.compute_blast_radius_with_graph(blast_graph, ["src/node_0.py"], max_depth=8),
+        rounds=50,
+    )
+
+    br_py_full_ms = _bench_ms(lambda: compute_blast_radius(rev_graph, ["src/node_0.py"], max_depth=2000), rounds=10)
+    br_rs_full_ms = _bench_ms(
+        lambda: rs_profiler.compute_blast_radius_with_graph(blast_graph, ["src/node_0.py"], max_depth=2000),
+        rounds=10,
+    )
 
     # 3. Knowledge Cache matching + delta diff (2,000 entries)
     candidates, _ = _make_cache_candidates(2000, repo_url=bp_py.repo_url, commit_sha=bp_py.commit_sha)
@@ -220,7 +234,7 @@ def main() -> None:
             doc_hashes=[],
             candidates=candidates,
         ),
-        rounds=5,
+        rounds=10,
     )
 
     rust_index = rs_matcher.build_index(candidates)
@@ -250,11 +264,66 @@ def main() -> None:
     sha_py_ms = _bench_ms(lambda: compute_tree_sha(big_shas), rounds=20)
     sha_rs_ms = _bench_ms(lambda: rs_profiler.compute_tree_sha(big_shas), rounds=20)
 
+    # 5. End-to-end SQLite + KnowledgeCacheService lookup (500 stored public entries)
+    import tempfile
+    from app.storage.knowledge_cache import KnowledgeCacheService
+    from app.storage.sqlite import SQLiteStore
+
+    with tempfile.TemporaryDirectory() as tmp:
+        sqlite = SQLiteStore(Path(tmp) / "bench_kc.db")
+        sqlite.init_schema()
+        big_deliv = {"summary": "Verified report payload " * 80, "items": list(range(50))}
+        big_md = "# Verified Synthesis\n" + ("Grounded evidence line citing `app/main.py`.\n" * 40)
+        for i in range(500):
+            sqlite.upsert_public_knowledge_entry(
+                cache_key=f"kc_{i}",
+                mode="codebase",
+                normalized_query=f"analyze rate limiting middleware for service {i}",
+                query_text=f"Analyze rate limiting middleware for service {i}",
+                repo_urls=[bp_py.repo_url if i == 499 else f"https://github.com/bench/other-{i}"],
+                commit_shas={bp_py.repo_url if i == 499 else f"https://github.com/bench/other-{i}": "old"},
+                file_shas={bp_py.repo_url if i == 499 else f"https://github.com/bench/other-{i}": {"app/a.py": "1"}},
+                doc_hashes=[],
+                grounding_score=0.95,
+                deliverable=big_deliv,
+                markdown_report=big_md,
+                is_private=False,
+            )
+        py_svc = KnowledgeCacheService(sqlite=sqlite, matcher=py_matcher, max_candidates=500)
+        rs_svc = KnowledgeCacheService(sqlite=sqlite, matcher=rs_matcher, max_candidates=500)
+        # Warm versioned Rust index once (steady-state production lookup).
+        r_check_py = py_svc.lookup(
+            mode="codebase", query="Analyze rate limiting middleware for service 499",
+            repo_blueprints=[bp_py], doc_hashes=[], is_private=False,
+        )
+        r_check_rs = rs_svc.lookup(
+            mode="codebase", query="Analyze rate limiting middleware for service 499",
+            repo_blueprints=[bp_rs], doc_hashes=[], is_private=False,
+        )
+        assert r_check_py.decision.cache_key == r_check_rs.decision.cache_key == "kc_499"
+        svc_py_ms = _bench_ms(
+            lambda: py_svc.lookup(
+                mode="codebase", query="Analyze rate limiting middleware for service 499",
+                repo_blueprints=[bp_py], doc_hashes=[], is_private=False,
+            ),
+            rounds=5,
+        )
+        svc_rs_ms = _bench_ms(
+            lambda: rs_svc.lookup(
+                mode="codebase", query="Analyze rate limiting middleware for service 499",
+                repo_blueprints=[bp_rs], doc_hashes=[], is_private=False,
+            ),
+            rounds=10,
+        )
+
     rows = [
         ("Repo Profile (400 Py+TS files)", prof_py_ms, prof_rs_ms),
-        ("Blast-Radius BFS (1,500 nodes)", br_py_ms, br_rs_ms),
-        ("Knowledge Matcher (cold 2k)", match_py_ms, match_rs_cold_ms),
+        ("Blast-Radius (cold 1.5k, d=8)", br_py_d8_ms, br_rs_cold_ms),
+        ("Blast-Radius (indexed 1.5k, d=8)", br_py_d8_ms, br_rs_idx_d8_ms),
+        ("Blast-Radius (indexed 1.5k, full)", br_py_full_ms, br_rs_full_ms),
+        ("Knowledge Matcher (cold 2k lazy)", match_py_ms, match_rs_cold_ms),
         ("Knowledge Matcher (indexed 2k)", match_py_ms, match_rs_idx_ms),
+        ("SQLite Cache Lookup (500 rows)", svc_py_ms, svc_rs_ms),
         ("SHA-256 Tree Hash (1,000 files)", sha_py_ms, sha_rs_ms),
     ]
     print(f"\n{'Workload':<36} {'Python (ms)':>12} {'Rust PyO3 (ms)':>16} {'Speedup':>10}")

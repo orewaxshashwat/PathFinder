@@ -233,10 +233,19 @@ class KnowledgeCacheService:
         *,
         matcher: KnowledgeMatcher | None = None,
         min_grounding_score: float = CACHE_SCORE_THRESHOLD,
+        max_candidates: int = 1000,
     ) -> None:
         self.sqlite = sqlite
         self.matcher: KnowledgeMatcher = matcher or PythonKnowledgeMatcher()
         self.min_grounding_score = min_grounding_score
+        self.max_candidates = max_candidates
+        self._index_cache: dict[str, tuple[tuple[int, str], Any]] = {}
+
+    def invalidate_index(self, mode: str | None = None) -> None:
+        if mode is None:
+            self._index_cache.clear()
+        else:
+            self._index_cache.pop(mode, None)
 
     def lookup(
         self,
@@ -265,7 +274,39 @@ class KnowledgeCacheService:
                 )
             )
 
-        candidates = self.sqlite.list_public_knowledge_entries(mode=mode, limit=100)
+        # Fast path: persistent versioned RustKnowledgeIndex + metadata-only SQLite scan.
+        build_index = getattr(self.matcher, "build_index", None)
+        match_with_index = getattr(self.matcher, "match_with_index", None)
+        if callable(build_index) and callable(match_with_index):
+            sig = self.sqlite.public_knowledge_signature(mode=mode)
+            if sig[0] == 0:
+                return KnowledgeMatchResult(
+                    decision=KnowledgeCacheDecision(
+                        status="MISS",
+                        reason="No verified public cache entries yet.",
+                    )
+                )
+            cached = self._index_cache.get(mode)
+            if cached is None or cached[0] != sig:
+                meta_rows = self.sqlite.list_public_knowledge_index_rows(
+                    mode=mode, limit=self.max_candidates
+                )
+                index = build_index(meta_rows)
+                self._index_cache[mode] = (sig, index)
+            else:
+                index = cached[1]
+            res = match_with_index(
+                index=index,
+                query=query,
+                repo_blueprints=repo_blueprints,
+                doc_hashes=doc_hashes,
+            )
+            if res.decision.cache_key is not None:
+                entry = self.sqlite.get_public_knowledge_entry(res.decision.cache_key)
+                return KnowledgeMatchResult(decision=res.decision, entry=entry)
+            return res
+
+        candidates = self.sqlite.list_public_knowledge_entries(mode=mode, limit=self.max_candidates)
         return self.matcher.match(
             mode=mode,
             query=query,
@@ -316,4 +357,5 @@ class KnowledgeCacheService:
             markdown_report=markdown_report,
             is_private=False,
         )
+        self.invalidate_index(mode)
         return cache_key
