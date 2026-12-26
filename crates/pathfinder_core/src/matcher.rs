@@ -60,7 +60,7 @@ fn is_stopword(tok: &str) -> bool {
     )
 }
 
-fn normalize_query(raw: &str) -> String {
+pub fn normalize_query(raw: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut current = String::new();
     for ch in raw.chars() {
@@ -77,7 +77,7 @@ fn normalize_query(raw: &str) -> String {
     parts.join(" ")
 }
 
-fn query_tokens(raw: &str) -> HashSet<String> {
+pub fn query_tokens(raw: &str) -> HashSet<String> {
     let mut out = HashSet::new();
     let mut current = String::new();
     for ch in raw.chars() {
@@ -98,14 +98,15 @@ fn query_tokens(raw: &str) -> HashSet<String> {
     out
 }
 
-fn jaccard_similarity(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
+pub fn jaccard_similarity(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
     if a.is_empty() && b.is_empty() {
         return 1.0;
     }
     if a.is_empty() || b.is_empty() {
         return 0.0;
     }
-    let inter = a.iter().filter(|t| b.contains(*t)).count();
+    let (small, large) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+    let inter = small.iter().filter(|t| large.contains(*t)).count();
     let union = a.len() + b.len() - inter;
     (inter as f64) / (union as f64)
 }
@@ -299,6 +300,50 @@ fn finalize_scored<'a>(
         matched_query: None,
         repo_deltas: Vec::new(),
         reason: "No sufficiently similar verified public entry matched.".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prepared_index_matches_exact_and_refine_with_delta() {
+        let mut old_shas = BTreeMap::new();
+        old_shas.insert("app/main.py".to_string(), "v1".to_string());
+
+        let mut new_shas = BTreeMap::new();
+        new_shas.insert("app/main.py".to_string(), "v2".to_string());
+
+        let entries = vec![CandidateEntry {
+            cache_key: "k1".to_string(),
+            normalized_query: "audit rate limiting middleware".to_string(),
+            query_text: "Audit rate limiting middleware".to_string(),
+            repo_urls: vec!["https://github.com/acme/demo".to_string()],
+            commit_shas: HashMap::from([("https://github.com/acme/demo".to_string(), "c1".to_string())]),
+            file_shas: HashMap::from([("https://github.com/acme/demo".to_string(), old_shas.clone())]),
+            doc_hashes: vec![],
+        }];
+        let prepared = prepare_candidates(entries.clone());
+
+        let exact_repo = vec![MatchRepoInput {
+            repo_url: "https://github.com/acme/demo".to_string(),
+            commit_sha: "c1".to_string(),
+            file_shas: old_shas,
+        }];
+        let exact = match_prepared_candidates(&prepared, "Audit rate limiting middleware", &exact_repo, &[]);
+        assert_eq!(exact.status, "HIT_EXACT");
+        assert_eq!(exact.cache_key.as_deref(), Some("k1"));
+        assert!(!exact.repo_deltas[0].has_changes);
+
+        let moved_repo = vec![MatchRepoInput {
+            repo_url: "https://github.com/acme/demo".to_string(),
+            commit_sha: "c2".to_string(),
+            file_shas: new_shas,
+        }];
+        let refine = match_prepared_candidates(&prepared, "Audit rate limiting middleware", &moved_repo, &[]);
+        assert_eq!(refine.status, "HIT_REFINE");
+        assert_eq!(refine.repo_deltas[0].modified_files, vec!["app/main.py"]);
     }
 }
 
