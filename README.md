@@ -1,4 +1,4 @@
-# PathFinder 2.0
+# PathFinder
 
 **An AI research and coding assistant that checks its own facts instead of guessing.**
 
