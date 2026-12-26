@@ -1,4 +1,4 @@
-"""Async run lifecycle manager, checkpointed M2 execution, and real-time SSE event bus."""
+"""Async run lifecycle manager, checkpointed M4 execution, Knowledge Cache, and SSE event bus."""
 
 import asyncio
 from collections import defaultdict
@@ -7,7 +7,7 @@ from typing import Any, AsyncIterator
 from uuid import uuid4
 
 from app.agents.checkpoint import CheckpointManager
-from app.agents.m2_graph import M2AgentState, M2Workflow
+from app.agents.m4_graph import M4AgentState, M4Workflow
 from app.core.config import Settings
 from app.core.context import RequestSecrets, bind_request_secrets
 from app.core.security import ValidatedUpload
@@ -18,6 +18,7 @@ from app.retrieval.embeddings import DefaultEmbeddingProvider, Embedder
 from app.retrieval.hybrid_rag import HybridRAG
 from app.retrieval.tinyfish import TinyFetchClient, TinySearchClient
 from app.storage.chroma import ChromaStore
+from app.storage.knowledge_cache import KnowledgeCacheService
 from app.storage.sqlite import SQLiteStore
 
 TERMINAL_STATUSES = {"completed", "degraded", "failed"}
@@ -109,13 +110,15 @@ class RunOrchestrator:
         self.github_client = github_client or GitHubClient(sqlite=sqlite)
         self.tinysearch_client = tinysearch_client or TinySearchClient(self.settings)
         self.tinyfetch_client = tinyfetch_client or TinyFetchClient(self.settings)
+        self.knowledge_cache = KnowledgeCacheService(sqlite=sqlite)
         self.checkpoint_manager = checkpoint_manager or CheckpointManager(
             self.settings.checkpoint_sqlite_path
         )
-        self.workflow = M2Workflow(
+        self.workflow = M4Workflow(
             llm_router=self.llm_router,
             hybrid_rag=self.hybrid_rag,
             checkpoint_manager=self.checkpoint_manager,
+            tinysearch_client=self.tinysearch_client,
         )
         self._active_tasks: set[asyncio.Task[Any]] = set()
 
@@ -130,15 +133,23 @@ class RunOrchestrator:
         response_language: str,
         uploads: list[ValidatedUpload],
         secrets: RequestSecrets,
+        repo_urls: list[str] | None = None,
+        force_refresh: bool = False,
     ) -> dict[str, Any]:
         """Persist a new run, register isolated Chroma collections for uploads, and launch execution."""
+        all_repo_urls: list[str] = []
+        for candidate in [*(repo_urls or []), *([repo_url] if repo_url else [])]:
+            if candidate and candidate not in all_repo_urls:
+                all_repo_urls.append(candidate)
+        primary_repo_url = all_repo_urls[0] if all_repo_urls else None
+
         run_id = uuid4().hex
         run = await asyncio.to_thread(
             self.sqlite.create_run,
             run_id=run_id,
             mode=mode,
             query=query,
-            repo_url=repo_url,
+            repo_url=primary_repo_url,
             doc_url=doc_url,
             is_private_repo=is_private_repo,
             response_language=response_language,
@@ -173,14 +184,14 @@ class RunOrchestrator:
                 }
             )
 
-        if repo_url:
+        for rurl in all_repo_urls:
             await asyncio.to_thread(
                 self.sqlite.add_source,
                 source_id=uuid4().hex,
                 run_id=run_id,
                 source_type="github_repo",
-                title=repo_url,
-                uri_or_filename=repo_url,
+                title=rurl,
+                uri_or_filename=rurl,
                 metadata={"is_private": is_private_repo},
             )
 
@@ -207,9 +218,10 @@ class RunOrchestrator:
                 run_id=run_id,
                 mode=mode,
                 query=query,
-                repo_url=repo_url,
+                repo_urls=all_repo_urls,
                 doc_url=doc_url,
                 is_private_repo=is_private_repo,
+                force_refresh=force_refresh,
                 response_language=response_language,
                 uploads=uploads,
                 upload_summaries=upload_summaries,
@@ -296,16 +308,17 @@ class RunOrchestrator:
         run_id: str,
         mode: str,
         query: str,
-        repo_url: str | None,
+        repo_urls: list[str],
         doc_url: str | None,
         is_private_repo: bool,
+        force_refresh: bool,
         response_language: str,
         uploads: list[ValidatedUpload],
         upload_summaries: list[dict[str, Any]],
         source_id_by_sha: dict[str, str],
         secrets: RequestSecrets,
     ) -> None:
-        """Execute Milestone 2 indexing + checkpointed LangGraph pipeline."""
+        """Execute Milestone 4 profiling, Knowledge Cache check, bounded LangGraph, and grounding audit."""
         try:
             with bind_request_secrets(secrets):
                 await asyncio.to_thread(self.sqlite.update_run_status, run_id, status="running")
@@ -318,43 +331,51 @@ class RunOrchestrator:
                         "has_byok": secrets.has_byok,
                         "has_github_token": secrets.has_github_token,
                         "private_cache_bypassed": is_private_repo,
+                        "repos_count": len(repo_urls),
+                        "force_refresh": force_refresh,
                     },
                 )
 
                 source_hashes = [u["sha256"] for u in upload_summaries if u.get("sha256")]
+                known_doc_names = [u["filename"] for u in upload_summaries if u.get("filename")]
+                known_urls: list[str] = [doc_url] if doc_url else []
                 all_uploads_to_index: list[ValidatedUpload] = list(uploads)
                 local_source_id_by_sha = dict(source_id_by_sha)
 
-                repo_blueprint: RepoBlueprint | None = None
-                if repo_url:
+                repo_blueprints: list[RepoBlueprint] = []
+                any_private = is_private_repo
+                for rurl in repo_urls:
                     try:
-                        repo_blueprint = await self.github_client.fetch_and_profile(
-                            repo_url,
+                        bp = await self.github_client.fetch_and_profile(
+                            rurl,
                             is_private_repo=is_private_repo,
                             github_token=secrets.github_token,
                         )
+                        repo_blueprints.append(bp)
+                        if bp.is_private:
+                            any_private = True
                         await self._emit(
                             run_id=run_id,
                             event_type="repo_profiled",
                             node_name="repo_profiler",
                             message=(
-                                f"Loaded cached blueprint for {repo_blueprint.owner}/{repo_blueprint.repo} "
-                                f"at {repo_blueprint.commit_sha[:8]} (0 fetch calls)."
-                                if repo_blueprint.cache_hit
-                                else f"Profiled {repo_blueprint.profiled_files}/{repo_blueprint.total_files} files "
-                                f"in {repo_blueprint.owner}/{repo_blueprint.repo} via {repo_blueprint.profiler_backend}."
+                                f"Loaded cached blueprint for {bp.owner}/{bp.repo} "
+                                f"at {bp.commit_sha[:8]} (0 fetch calls)."
+                                if bp.cache_hit
+                                else f"Profiled {bp.profiled_files}/{bp.total_files} files "
+                                f"in {bp.owner}/{bp.repo} via {bp.profiler_backend}."
                             ),
                             payload={
-                                "repo_url": repo_blueprint.repo_url,
-                                "commit_sha": repo_blueprint.commit_sha,
-                                "tree_sha": repo_blueprint.tree_sha,
-                                "is_private": repo_blueprint.is_private,
-                                "cache_hit": repo_blueprint.cache_hit,
-                                "private_cache_bypassed": repo_blueprint.is_private,
-                                "total_files": repo_blueprint.total_files,
-                                "profiled_files": repo_blueprint.profiled_files,
-                                "languages": repo_blueprint.languages,
-                                "profiler_backend": repo_blueprint.profiler_backend,
+                                "repo_url": bp.repo_url,
+                                "commit_sha": bp.commit_sha,
+                                "tree_sha": bp.tree_sha,
+                                "is_private": bp.is_private,
+                                "cache_hit": bp.cache_hit,
+                                "private_cache_bypassed": bp.is_private,
+                                "total_files": bp.total_files,
+                                "profiled_files": bp.profiled_files,
+                                "languages": bp.languages,
+                                "profiler_backend": bp.profiler_backend,
                             },
                         )
                     except GitHubClientError as exc:
@@ -362,12 +383,67 @@ class RunOrchestrator:
                             run_id=run_id,
                             event_type="stage_warning",
                             node_name="repo_profiler",
-                            message=f"Repository profiling degraded: {exc}",
+                            message=f"Repository profiling degraded for {rurl}: {exc}",
                             payload={
+                                "repo_url": rurl,
                                 "status_code": exc.status_code,
                                 "rate_limit_remaining": exc.rate_limit_remaining,
                             },
                         )
+
+                # Check Verified-Only Public Knowledge Cache (strictly bypassed for private repos).
+                cache_match = await asyncio.to_thread(
+                    self.knowledge_cache.lookup,
+                    mode=mode,
+                    query=query,
+                    repo_blueprints=repo_blueprints,
+                    doc_hashes=source_hashes,
+                    is_private=any_private,
+                    force_refresh=force_refresh,
+                )
+                cache_decision = cache_match.decision
+                await self._emit(
+                    run_id=run_id,
+                    event_type="cache_checked",
+                    node_name="knowledge_cache",
+                    message=f"Knowledge Cache: {cache_decision.status} — {cache_decision.reason}",
+                    payload=cache_decision.model_dump(mode="json"),
+                )
+
+                # HIT_EXACT: return verified cached deliverable immediately at 0 LLM tokens!
+                if cache_decision.status == "HIT_EXACT" and cache_match.entry is not None:
+                    cached_deliv = dict(cache_match.entry["deliverable"])
+                    cached_deliv["knowledge_cache"] = cache_decision.model_dump(mode="json")
+                    cached_md = str(cache_match.entry["markdown_report"])
+                    score = float(cache_match.entry["grounding_score"])
+                    await asyncio.to_thread(
+                        self.sqlite.save_artifact,
+                        run_id=run_id,
+                        deliverable=cached_deliv,
+                        markdown_report=cached_md,
+                    )
+                    await asyncio.to_thread(
+                        self.sqlite.update_run_status,
+                        run_id,
+                        status="completed",
+                        provider_used="knowledge-cache:verified",
+                        grounding_score=score,
+                    )
+                    await self._emit(
+                        run_id=run_id,
+                        event_type="run_completed",
+                        node_name="knowledge_cache",
+                        message="Served verified exact match from Public Knowledge Cache (0 LLM tokens).",
+                        payload={
+                            "status": "completed",
+                            "provider_used": "knowledge-cache",
+                            "model_used": "verified",
+                            "degraded": False,
+                            "grounding_score": score,
+                            "cache_status": "HIT_EXACT",
+                        },
+                    )
+                    return
 
                 if doc_url:
                     fetch_resp = await self.tinyfetch_client.fetch_urls([doc_url])
@@ -378,6 +454,10 @@ class RunOrchestrator:
                         local_source_id_by_sha[adapted.sha256] = src_id
                         if adapted.sha256 not in source_hashes:
                             source_hashes.append(adapted.sha256)
+                        if adapted.filename not in known_doc_names:
+                            known_doc_names.append(adapted.filename)
+                        if doc.url not in known_urls:
+                            known_urls.append(doc.url)
                         all_uploads_to_index.append(adapted)
                         await asyncio.to_thread(
                             self.sqlite.add_source,
@@ -416,6 +496,8 @@ class RunOrchestrator:
                     )
                     web_search_results = [item.model_dump(mode="json") for item in search_resp.results]
                     for item in search_resp.results:
+                        if item.url not in known_urls:
+                            known_urls.append(item.url)
                         await asyncio.to_thread(
                             self.sqlite.add_source,
                             source_id=uuid4().hex,
@@ -483,17 +565,33 @@ class RunOrchestrator:
                         payload=payload,
                     )
 
-                initial_state: M2AgentState = {
+                blueprint_summary = "\n\n---\n\n".join(
+                    bp.to_compact_summary() for bp in repo_blueprints
+                )
+                deltas_summary = "\n".join(d.compact_summary() for d in cache_decision.repo_deltas)
+
+                initial_state: M4AgentState = {
                     "run_id": run_id,
                     "mode": mode,
                     "query": query,
-                    "repo_url": repo_url,
+                    "repo_url": repo_urls[0] if repo_urls else None,
+                    "repo_urls": repo_urls,
                     "doc_url": doc_url,
-                    "is_private_repo": bool(repo_blueprint.is_private) if repo_blueprint else is_private_repo,
+                    "is_private_repo": any_private,
                     "response_language": response_language,
                     "source_hashes": source_hashes,
-                    "repo_blueprint_summary": repo_blueprint.to_compact_summary() if repo_blueprint else "",
+                    "known_doc_names": known_doc_names,
+                    "known_urls": known_urls,
+                    "repo_blueprints_json": [bp.model_dump(mode="json") for bp in repo_blueprints],
+                    "repo_blueprint_summary": blueprint_summary,
                     "web_search_results": web_search_results,
+                    "cache_decision": cache_decision.model_dump(mode="json"),
+                    "cached_draft_markdown": (
+                        str(cache_match.entry["markdown_report"])
+                        if cache_decision.status == "HIT_REFINE" and cache_match.entry is not None
+                        else ""
+                    ),
+                    "repo_deltas_summary": deltas_summary,
                     "provider_attempts": [],
                 }
                 final_state = await self.workflow.execute(
@@ -504,8 +602,9 @@ class RunOrchestrator:
                     run_id=run_id,
                     final_state=final_state,
                     upload_summaries=upload_summaries,
-                    repo_blueprint=repo_blueprint,
+                    repo_blueprints=repo_blueprints,
                     web_search_results=web_search_results,
+                    cache_decision=cache_decision.model_dump(mode="json"),
                 )
         except asyncio.CancelledError:
             await asyncio.to_thread(
@@ -590,37 +689,53 @@ class RunOrchestrator:
         self,
         *,
         run_id: str,
-        final_state: M2AgentState,
+        final_state: M4AgentState,
         upload_summaries: list[dict[str, Any]],
-        repo_blueprint: RepoBlueprint | None = None,
+        repo_blueprints: list[RepoBlueprint] | None = None,
         web_search_results: list[dict[str, Any]] | None = None,
+        cache_decision: dict[str, Any] | None = None,
     ) -> None:
         degraded = bool(final_state.get("degraded", False))
         chunks = final_state.get("retrieved_chunks") or []
+        effective_bps = (
+            repo_blueprints
+            if repo_blueprints is not None
+            else [RepoBlueprint.model_validate(bp) for bp in (final_state.get("repo_blueprints_json") or [])]
+        )
         effective_web_results = (
             web_search_results if web_search_results is not None else (final_state.get("web_search_results") or [])
         )
         provider_used = str(final_state.get("provider_used") or "unknown")
         model_used = str(final_state.get("model_used") or "unknown")
         markdown_report = str(final_state.get("synthesis_markdown") or "")
-        grounding_score = 1.0 if (not degraded or chunks or repo_blueprint or effective_web_results) else 0.0
+        grounding_report = final_state.get("grounding_report_json") or {}
+        grounding_score = float(final_state.get("grounding_score", grounding_report.get("grounding_score", 0.0)))
+        effective_cache_dec = cache_decision or (final_state.get("cache_decision") or {})
 
         deliverable = {
-            "contract_version": "2.0.0-m3",
-            "milestone_stage": "M3_PROFILER_TINYFISH_PIPELINE",
+            "contract_version": "2.0.0-m4",
+            "milestone_stage": "M4_AGENT_VERIFIER_GAP_PIPELINE",
             "mode": final_state.get("mode"),
             "intent": final_state.get("intent"),
             "sub_queries": final_state.get("sub_queries") or [],
             "query": final_state.get("query"),
             "repo_url": final_state.get("repo_url"),
+            "repo_urls": final_state.get("repo_urls") or [],
             "doc_url": final_state.get("doc_url"),
             "response_language": final_state.get("response_language"),
             "private_cache_bypassed": bool(final_state.get("is_private_repo", False)),
             "retrieval_mode": final_state.get("retrieval_mode", "empty"),
-            "repo_blueprint": repo_blueprint.model_dump(mode="json") if repo_blueprint else None,
+            "repo_blueprint": effective_bps[0].model_dump(mode="json") if effective_bps else None,
+            "repo_blueprints": [bp.model_dump(mode="json") for bp in effective_bps],
             "web_sources": effective_web_results,
             "evidence": chunks,
             "uploads": upload_summaries,
+            "gap_report": final_state.get("gap_report_json"),
+            "software_plan": final_state.get("software_plan_json"),
+            "literature_report": final_state.get("literature_report_json"),
+            "grounding_report": grounding_report,
+            "grounding_score": grounding_score,
+            "knowledge_cache": effective_cache_dec,
             "provider_used": provider_used,
             "model_used": model_used,
             "fallback_used": bool(final_state.get("fallback_used", False)),
@@ -634,6 +749,28 @@ class RunOrchestrator:
             deliverable=deliverable,
             markdown_report=markdown_report,
         )
+
+        # Save into Verified-Only Public Knowledge Cache strictly when all gates pass.
+        cached_key = await asyncio.to_thread(
+            self.knowledge_cache.maybe_store,
+            mode=str(final_state.get("mode") or "literature"),
+            query=str(final_state.get("query") or ""),
+            repo_blueprints=effective_bps,
+            doc_hashes=list(final_state.get("source_hashes") or []),
+            is_private=bool(final_state.get("is_private_repo", False)),
+            degraded=degraded,
+            grounding_score=grounding_score,
+            deliverable=deliverable,
+            markdown_report=markdown_report,
+        )
+        if cached_key:
+            await self._emit(
+                run_id=run_id,
+                event_type="knowledge_cached",
+                node_name="knowledge_cache",
+                message=f"Saved verified synthesis to Public Knowledge Cache (score={grounding_score:.2f}).",
+                payload={"cache_key": cached_key, "grounding_score": grounding_score},
+            )
 
         final_status = "degraded" if degraded else "completed"
         terminal_event = "run_degraded" if degraded else "run_completed"
@@ -651,7 +788,7 @@ class RunOrchestrator:
             message=(
                 "Run finished in 0-Token Evidence Workbench mode (all LLM tiers unavailable)."
                 if degraded
-                else "Run completed cleanly and grounded deliverable persisted."
+                else f"Run completed cleanly (grounding_score={grounding_score:.2f})."
             ),
             payload={
                 "status": final_status,
