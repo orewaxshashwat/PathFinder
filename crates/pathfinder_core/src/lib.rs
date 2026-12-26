@@ -5,7 +5,7 @@ mod profiler;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use crate::delta::{compute_repo_delta, compute_tree_sha, compute_tree_sha_pairs};
 use crate::matcher::{
@@ -543,30 +543,69 @@ fn profile_repository_native(
     })
 }
 
-/// Zero-JSON native blast-radius BFS over a Python dict directly (no json.dumps overhead).
+/// Lazy zero-copy cold blast-radius BFS over a borrowed Python `PyDict`.
+/// Only looks up nodes actually visited by BFS instead of copying the entire graph!
 #[pyfunction]
 fn compute_blast_radius_native(
-    py: Python<'_>,
-    reverse_graph: HashMap<String, Vec<String>>,
+    reverse_graph: &Bound<'_, PyDict>,
     seed_files: Vec<String>,
     max_depth: usize,
-) -> (
+) -> PyResult<(
     Vec<String>,
     Vec<String>,
     Vec<String>,
     Vec<(String, usize)>,
-) {
-    py.detach(|| {
-        let report = compute_blast_radius_petgraph(&reverse_graph, &seed_files, max_depth);
-        let mut sorted_depths: Vec<(String, usize)> = report.depths.into_iter().collect();
-        sorted_depths.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
-        (
-            report.seed_files,
-            report.direct_dependents,
-            report.transitive_dependents,
-            sorted_depths,
-        )
-    })
+)> {
+    let mut unique_seeds: Vec<String> = seed_files
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    unique_seeds.sort();
+
+    let mut depths: HashMap<String, usize> = HashMap::with_capacity(unique_seeds.len() * 4);
+    let mut queue: VecDeque<(String, usize)> = VecDeque::with_capacity(unique_seeds.len() * 4);
+    for seed in &unique_seeds {
+        depths.insert(seed.clone(), 0);
+        queue.push_back((seed.clone(), 0));
+    }
+
+    let mut direct: Vec<String> = Vec::new();
+    let mut transitive: Vec<String> = Vec::new();
+
+    while let Some((current, depth)) = queue.pop_front() {
+        if depth >= max_depth {
+            continue;
+        }
+        let Some(val) = reverse_graph.get_item(current.as_str())? else {
+            continue;
+        };
+        let Ok(children) = val.cast::<PyList>() else {
+            continue;
+        };
+        let next_depth = depth + 1;
+        for item in children.iter() {
+            let s: Bound<'_, PyString> = item.extract()?;
+            let name = s.to_str()?;
+            if depths.contains_key(name) {
+                continue;
+            }
+            let owned = name.to_string();
+            depths.insert(owned.clone(), next_depth);
+            if next_depth == 1 {
+                direct.push(owned.clone());
+            } else {
+                transitive.push(owned.clone());
+            }
+            queue.push_back((owned, next_depth));
+        }
+    }
+
+    direct.sort();
+    transitive.sort();
+    let mut sorted_depths: Vec<(String, usize)> = depths.into_iter().collect();
+    sorted_depths.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    Ok((unique_seeds, direct, transitive, sorted_depths))
 }
 
 /// Zero-JSON, zero-string-copy SHA-256 tree fingerprint directly over a Python dict.

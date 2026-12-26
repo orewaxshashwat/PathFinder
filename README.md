@@ -65,14 +65,14 @@ Measured via `python evals/benchmark_rust_vs_python.py` (absolute ms vary with C
 
 | Workload | Pure Python | Rust PyO3 | Speedup / Note |
 | :--- | ---: | ---: | :--- |
-| **Repo Profile (400 Py+TS files)** | `78.003 ms` | `19.729 ms` | **3.95x faster** (parallel extract + full import graph + tree SHA) |
-| **Knowledge Matcher (indexed 2k)** | `22.209 ms` | `1.374 ms` | **16.16x faster** (`RustKnowledgeIndex` + `rayon`) |
-| **Knowledge Matcher (cold 2k lazy)** | `22.209 ms` | `1.622 ms` | **13.69x faster** (borrowed `PyDict` pruning skips non-overlapping SHAs) |
-| **SQLite Cache Lookup (500 rows)** | `59.276 ms` | `19.252 ms` | **3.08x faster** (metadata-only scan + versioned `RustKnowledgeIndex`) |
-| **SHA-256 Tree Hash (1,000 files)** | `0.924 ms` | `0.181 ms` | **5.10x faster** (zero-copy `PyDict` borrows) |
-| **Blast-Radius (indexed 1.5k, full)** | `2.377 ms` | `1.583 ms` | **1.50x faster** (integer-indexed `petgraph` + Rust-sorted depths) |
-| **Blast-Radius (indexed 1.5k, d=8)** | `0.045 ms` | `0.036 ms` | **1.25x faster** (cached `RustBlastGraph`) |
-| **Blast-Radius (cold 1.5k, d=8)** | `0.045 ms` | `2.134 ms` | `0.02x` (copying 1,500 dict keys outweighs ~20-node BFS) |
+| **Repo Profile (400 Py+TS files)** | `60.400 ms` | `18.489 ms` | **3.27x faster** (parallel extract + full import graph + tree SHA) |
+| **Knowledge Matcher (indexed 2k)** | `21.272 ms` | `0.696 ms` | **30.56x faster** (`RustKnowledgeIndex` + `rayon`) |
+| **Knowledge Matcher (cold 2k lazy)** | `21.272 ms` | `1.392 ms` | **15.28x faster** (borrowed `PyDict` pruning skips non-overlapping SHAs) |
+| **SQLite Cache Lookup (500 rows)** | `29.688 ms` | `8.377 ms` | **3.54x faster** (metadata-only scan + versioned `RustKnowledgeIndex`) |
+| **SHA-256 Tree Hash (1,000 files)** | `0.886 ms` | `0.184 ms` | **4.82x faster** (zero-copy `PyDict` borrows) |
+| **Blast-Radius (indexed 1.5k, full)** | `2.729 ms` | `2.228 ms` | **1.22x faster** (integer-indexed `petgraph` + Rust-sorted depths) |
+| **Blast-Radius (indexed 1.5k, d=8)** | `0.036 ms` | `0.028 ms` | **1.29x faster** (cached `RustBlastGraph`) |
+| **Blast-Radius (cold 1.5k, d=8)** | `0.036 ms` | `0.033 ms` | **1.09x faster** (lazy BFS over borrowed `PyDict`) |
 
 ---
 
