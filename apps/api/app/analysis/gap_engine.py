@@ -348,11 +348,23 @@ def analyze_gaps(
                     )
                 )
 
-    # Sort gaps by severity (high -> medium -> low), then type, and cap cleanly.
+    # Sort gaps by severity (high -> medium -> low), then type.
+    # Select diversity-first (at least one top gap per present gap_type) so a burst of
+    # implementation gaps never crowds out contradiction, prerequisite, or coverage gaps.
     sev_rank = {"high": 0, "medium": 1, "low": 2}
     type_rank = {"contradiction": 0, "implementation": 1, "prerequisite": 2, "coverage": 3}
     gaps.sort(key=lambda g: (sev_rank[g.severity], type_rank[g.gap_type], g.title))
-    selected_gaps = gaps[:max_gaps]
+    selected_gaps: list[GapItem] = []
+    seen_types: set[str] = set()
+    deferred: list[GapItem] = []
+    for gap in gaps:
+        if gap.gap_type not in seen_types and len(selected_gaps) < max_gaps:
+            selected_gaps.append(gap)
+            seen_types.add(gap.gap_type)
+        else:
+            deferred.append(gap)
+    selected_gaps.extend(deferred[: max(0, max_gaps - len(selected_gaps))])
+    selected_gaps.sort(key=lambda g: (sev_rank[g.severity], type_rank[g.gap_type], g.title))
     selected_matrix = matrix[:max_matrix_rows]
 
     # --- 3. Build ordered Bridge Path / Reading Order ---

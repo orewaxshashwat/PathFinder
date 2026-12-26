@@ -138,7 +138,7 @@ def render_pdf_bytes(run: dict[str, Any], deliverable: dict[str, Any], markdown_
     pdf.add_page()
 
     pdf.set_font("Helvetica", style="B", size=16)
-    pdf.cell(0, 10, _latin1_safe("PathFinder 2.0 - Verified Report"), new_x="LMARGIN", new_y="NEXT")
+    pdf.multi_cell(pdf.epw, 10, _latin1_safe("PathFinder 2.0 - Verified Report"), new_x="LMARGIN", new_y="NEXT")
 
     pdf.set_font("Helvetica", size=10)
     score = deliverable.get("grounding_score")
@@ -150,7 +150,8 @@ def render_pdf_bytes(run: dict[str, Any], deliverable: dict[str, Any], markdown_
         f"Query: {run.get('query', '')}",
     ]
     for line in meta_lines:
-        pdf.multi_cell(0, 6, _latin1_safe(line))
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(pdf.epw, 6, _latin1_safe(line), new_x="LMARGIN", new_y="NEXT")
     pdf.ln(3)
 
     gap_report = deliverable.get("gap_report") or {}
@@ -158,30 +159,38 @@ def render_pdf_bytes(run: dict[str, Any], deliverable: dict[str, Any], markdown_
     bridge_path = gap_report.get("bridge_path") or []
     if gaps:
         pdf.set_font("Helvetica", style="B", size=12)
-        pdf.cell(0, 8, _latin1_safe("Detected Learning & Implementation Gaps"), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(pdf.epw, 8, _latin1_safe("Detected Learning & Implementation Gaps"), new_x="LMARGIN", new_y="NEXT")
         pdf.set_font("Helvetica", size=9.5)
         for idx, g in enumerate(gaps[:8], start=1):
             header = f"{idx}. [{str(g.get('gap_type', '')).upper()} | {g.get('severity', '')}] {g.get('title', '')}"
-            pdf.multi_cell(0, 5.5, _latin1_safe(header))
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(pdf.epw, 5.5, _latin1_safe(header), new_x="LMARGIN", new_y="NEXT")
             if g.get("missing_piece"):
-                pdf.multi_cell(0, 5, _latin1_safe(f"   Missing: {g['missing_piece']}"))
+                pdf.set_x(pdf.l_margin)
+                pdf.multi_cell(pdf.epw, 5, _latin1_safe(f"   Missing: {g['missing_piece']}"), new_x="LMARGIN", new_y="NEXT")
             if g.get("bridge_action"):
-                pdf.multi_cell(0, 5, _latin1_safe(f"   Bridge: {g['bridge_action']}"))
+                pdf.set_x(pdf.l_margin)
+                pdf.multi_cell(pdf.epw, 5, _latin1_safe(f"   Bridge: {g['bridge_action']}"), new_x="LMARGIN", new_y="NEXT")
         pdf.ln(2)
 
     if bridge_path:
         pdf.set_font("Helvetica", style="B", size=12)
-        pdf.cell(0, 8, _latin1_safe("Recommended Bridge Path / Reading Order"), new_x="LMARGIN", new_y="NEXT")
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(pdf.epw, 8, _latin1_safe("Recommended Bridge Path / Reading Order"), new_x="LMARGIN", new_y="NEXT")
         pdf.set_font("Helvetica", size=9.5)
         for step in bridge_path:
             line = f"{step.get('order', '')}. {step.get('title', '')} - {step.get('source_or_topic', '')}: {step.get('rationale', '')}"
-            pdf.multi_cell(0, 5.5, _latin1_safe(line))
+            pdf.set_x(pdf.l_margin)
+            pdf.multi_cell(pdf.epw, 5.5, _latin1_safe(line), new_x="LMARGIN", new_y="NEXT")
         pdf.ln(2)
 
     pdf.set_font("Helvetica", style="B", size=12)
-    pdf.cell(0, 8, _latin1_safe("Synthesis Report"), new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(pdf.l_margin)
+    pdf.multi_cell(pdf.epw, 8, _latin1_safe("Synthesis Report"), new_x="LMARGIN", new_y="NEXT")
     pdf.set_font("Helvetica", size=9.5)
     for raw_line in (markdown_report or "No synthesis content.").splitlines():
-        pdf.multi_cell(0, 5, _latin1_safe(raw_line))
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(pdf.epw, 5, _latin1_safe(raw_line if raw_line.strip() else " "), new_x="LMARGIN", new_y="NEXT")
 
     return bytes(pdf.output())
