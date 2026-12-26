@@ -250,7 +250,7 @@ def test_json_run_lifecycle_sse_and_ram_only_secrets(tmp_path: Path) -> None:
         assert detail["status"] == "completed"
         assert detail["repo_url"] == "https://github.com/octocat/Hello-World"
         assert detail["is_private_repo"] is True
-        assert detail["artifact"]["deliverable"]["milestone_stage"] == "M3_PROFILER_TINYFISH_PIPELINE"
+        assert detail["artifact"]["deliverable"]["milestone_stage"] == "M4_AGENT_VERIFIER_GAP_PIPELINE"
 
         # Verify zero secret persistence anywhere in SQLite.
         conn = sqlite3.connect(str(settings.sqlite_path))
