@@ -495,6 +495,81 @@ class SQLiteStore:
                 ),
             )
 
+    def public_knowledge_signature(self, *, mode: str) -> tuple[int, str]:
+        """Cheap version token for invalidating in-memory RustKnowledgeIndex when SQLite changes."""
+        with self.connect() as conn:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt, COALESCE(MAX(updated_at), '') AS max_updated
+                FROM public_knowledge_cache
+                WHERE mode = ?
+                """,
+                (mode,),
+            ).fetchone()
+        return (int(row["cnt"]), str(row["max_updated"])) if row else (0, "")
+
+    def list_public_knowledge_index_rows(self, *, mode: str, limit: int = 100) -> list[dict[str, Any]]:
+        """Load lightweight scoring metadata only (skips large deliverable_json/markdown_report blobs)."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT cache_key, mode, normalized_query, query_text,
+                       repo_urls_json, commit_shas_json, file_shas_json, doc_hashes_json,
+                       grounding_score, updated_at
+                FROM public_knowledge_cache
+                WHERE mode = ?
+                ORDER BY updated_at DESC
+                LIMIT ?
+                """,
+                (mode, limit),
+            ).fetchall()
+        return [
+            {
+                "cache_key": r["cache_key"],
+                "mode": r["mode"],
+                "normalized_query": r["normalized_query"],
+                "query_text": r["query_text"],
+                "repo_urls": json.loads(r["repo_urls_json"]),
+                "commit_shas": json.loads(r["commit_shas_json"]),
+                "file_shas": json.loads(r["file_shas_json"]),
+                "doc_hashes": json.loads(r["doc_hashes_json"]),
+                "grounding_score": float(r["grounding_score"]),
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
+
+    def get_public_knowledge_entry(self, cache_key: str) -> dict[str, Any] | None:
+        """Fetch one full verified cache entry by primary key after matching selects a winner."""
+        with self.connect() as conn:
+            r = conn.execute(
+                """
+                SELECT cache_key, mode, normalized_query, query_text,
+                       repo_urls_json, commit_shas_json, file_shas_json, doc_hashes_json,
+                       grounding_score, deliverable_json, markdown_report, created_at, updated_at
+                FROM public_knowledge_cache
+                WHERE cache_key = ?
+                """,
+                (cache_key,),
+            ).fetchone()
+        if not r:
+            return None
+        return {
+            "cache_key": r["cache_key"],
+            "mode": r["mode"],
+            "normalized_query": r["normalized_query"],
+            "query_text": r["query_text"],
+            "repo_urls": json.loads(r["repo_urls_json"]),
+            "commit_shas": json.loads(r["commit_shas_json"]),
+            "file_shas": json.loads(r["file_shas_json"]),
+            "doc_hashes": json.loads(r["doc_hashes_json"]),
+            "grounding_score": float(r["grounding_score"]),
+            "deliverable": json.loads(r["deliverable_json"]),
+            "markdown_report": r["markdown_report"],
+            "created_at": r["created_at"],
+            "updated_at": r["updated_at"],
+        }
+
     def list_public_knowledge_entries(self, *, mode: str, limit: int = 100) -> list[dict[str, Any]]:
         """Load candidate verified public knowledge entries for KnowledgeMatcher scoring."""
         with self.connect() as conn:

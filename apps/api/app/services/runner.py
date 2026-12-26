@@ -12,6 +12,7 @@ from app.core.config import Settings
 from app.core.context import RequestSecrets, bind_request_secrets
 from app.core.security import ValidatedUpload
 from app.profiler.github_client import GitHubClient, GitHubClientError
+from app.profiler.rust_profiler import get_default_profiler
 from app.profiler.schemas import RepoBlueprint
 from app.providers.llm_router import LLMRouter
 from app.retrieval.embeddings import DefaultEmbeddingProvider, Embedder
@@ -107,10 +108,14 @@ class RunOrchestrator:
         self.llm_router = llm_router or LLMRouter(self.settings)
         self.embedder: Embedder = embedder or DefaultEmbeddingProvider(self.settings)
         self.hybrid_rag = HybridRAG(sqlite=sqlite, chroma=chroma, embedder=self.embedder)
-        self.github_client = github_client or GitHubClient(sqlite=sqlite)
+        self.github_client = github_client or GitHubClient(sqlite=sqlite, profiler=get_default_profiler())
         self.tinysearch_client = tinysearch_client or TinySearchClient(self.settings)
         self.tinyfetch_client = tinyfetch_client or TinyFetchClient(self.settings)
-        self.knowledge_cache = KnowledgeCacheService(sqlite=sqlite)
+        from app.storage.rust_matcher import get_default_knowledge_matcher
+
+        self.knowledge_cache = KnowledgeCacheService(
+            sqlite=sqlite, matcher=get_default_knowledge_matcher()
+        )
         self.checkpoint_manager = checkpoint_manager or CheckpointManager(
             self.settings.checkpoint_sqlite_path
         )

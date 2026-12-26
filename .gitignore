@@ -37,6 +37,7 @@ apps/web/coverage/
 crates/**/target/
 *.pyd
 *.so
+*.whl
 
 # OS & Editors
 .DS_Store

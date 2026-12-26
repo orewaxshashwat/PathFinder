@@ -57,7 +57,22 @@ PathFinder/
 - [x] **M2 — Tiered LLM Gateway & Hybrid RAG:** Automatic failover (`BYOK -> Gemini -> Groq -> OpenRouter -> Ollama -> 0-Token Evidence Workbench`), section-aware PDF/PPTX/TXT loaders, SQLite FTS5 + Chroma RRF search (`k=60`), durable LangGraph `AsyncSqliteSaver` checkpointing, and `POST /api/v1/runs/{run_id}/resume`.
 - [x] **M3 — GitHub Profiler, Static AST/Blast-Radius & TinyFish:** `RepoProfiler` Protocol, frozen `RepoBlueprint` (with `commit_sha`, `tree_sha`, and per-file Git blob `file_shas`), Python stdlib `ast` + manifest parsers (`pyproject.toml`, `requirements*.txt`, `package.json`, `Cargo.toml`, `go.mod`) + JS/TS scanner, iterative BFS blast-radius graph, GitHub REST client (commit-SHA cache + `private: true` defense-in-depth override), and SSRF-guarded TinySearch & TinyFetch clients (**33/33 tests passing** + live verified).
 - [x] **M4 — Bounded Agent, Grounding Verifier, Learning Gap Engine, Knowledge Cache & Export:** Multi-repo input (`repo_urls`, up to 3 repos), strict Pydantic `SoftwarePlan` / `LiteratureReport` / `GapReport`, O(N) deterministic **Gap Analysis Engine** (`coverage`, `prerequisite`, `contradiction`, `implementation` + Bridge Path + bounded TinySearch bridge links), deterministic **Grounding Verifier** (paths, symbols, docs, URLs -> real `grounding_score`), **Verified-Only Public Knowledge Cache** (`HIT_EXACT` / `HIT_REFINE` / `MISS` with blob-SHA delta diffing behind `KnowledgeMatcher`), `fpdf2` PDF & BibTeX export, updated `docs/API_CONTRACT.md` (`v2.0.0-m4`), and `evals/run_evals.py` (**38/38 tests passing**).
-- [ ] **M5 — Rust `PyO3` Core & Benchmarks:** Native `crates/pathfinder_core` (`ignore`, `tree-sitter`, `petgraph`, `rayon`) implementing `RepoProfiler` and `KnowledgeMatcher` + blob-SHA delta diffing, benchmarked against pure Python (`15.6 ms` / 1k entries baseline).
+- [x] **M5 — Rust `PyO3` Core & Benchmarks:** Native [`crates/pathfinder_core`](crates/pathfinder_core/Cargo.toml) (`ignore`, `petgraph`, `rayon`, `sha2`) implementing `RustHybridProfiler` (`RepoProfiler` with docstring/block-comment skipping, full monorepo import resolution, and integer-indexed `RustBlastGraph`), `RustKnowledgeMatcher` (`KnowledgeMatcher` with lazy zero-waste `PyDict` overlap pruning and versioned `RustKnowledgeIndex` wired to metadata-only SQLite scans), and automatic pure-Python fallback (**6/6 `cargo test` + 46/46 `pytest` passing**).
+
+### Milestone 5 Benchmark Snapshot (`Python 3.14` vs. `rust-pyo3-v2`)
+
+Measured via `python evals/benchmark_rust_vs_python.py` (absolute ms vary with CPU load; ratios reflect apples-to-apples runs in the same invocation):
+
+| Workload | Pure Python | Rust PyO3 | Speedup / Note |
+| :--- | ---: | ---: | :--- |
+| **Repo Profile (400 Py+TS files)** | `60.400 ms` | `18.489 ms` | **3.27x faster** (parallel extract + full import graph + tree SHA) |
+| **Knowledge Matcher (indexed 2k)** | `21.272 ms` | `0.696 ms` | **30.56x faster** (`RustKnowledgeIndex` + `rayon`) |
+| **Knowledge Matcher (cold 2k lazy)** | `21.272 ms` | `1.392 ms` | **15.28x faster** (borrowed `PyDict` pruning skips non-overlapping SHAs) |
+| **SQLite Cache Lookup (500 rows)** | `29.688 ms` | `8.377 ms` | **3.54x faster** (metadata-only scan + versioned `RustKnowledgeIndex`) |
+| **SHA-256 Tree Hash (1,000 files)** | `0.886 ms` | `0.184 ms` | **4.82x faster** (zero-copy `PyDict` borrows) |
+| **Blast-Radius (indexed 1.5k, full)** | `2.729 ms` | `2.228 ms` | **1.22x faster** (integer-indexed `petgraph` + Rust-sorted depths) |
+| **Blast-Radius (indexed 1.5k, d=8)** | `0.036 ms` | `0.028 ms` | **1.29x faster** (cached `RustBlastGraph`) |
+| **Blast-Radius (cold 1.5k, d=8)** | `0.036 ms` | `0.033 ms` | **1.09x faster** (lazy BFS over borrowed `PyDict`) |
 
 ---
 
@@ -90,6 +105,19 @@ Run the test suite:
 ```bash
 cd apps/api
 pytest -v
+```
+
+### Optional: Build & Benchmark the Native Rust `PyO3` Extension
+
+If Rust (`rustup`) and `maturin` are installed, compile `crates/pathfinder_core` and run the apples-to-apples benchmark:
+
+```bash
+cd crates/pathfinder_core
+cargo test --no-default-features   # Set PYO3_PYTHON if Python isn't on PATH
+maturin build --release
+pip install --force-reinstall target/wheels/pathfinder_core-*.whl
+cd ../..
+python evals/benchmark_rust_vs_python.py
 ```
 
 Open interactive OpenAPI docs at `http://localhost:8000/docs`.
