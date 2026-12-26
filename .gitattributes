@@ -1,0 +1,5 @@
+# Ensure native Rust extension sources are counted in repository language stats
+*.rs linguist-detectable=true
+
+# Collapse generated lockfile noise in pull request diffs
+crates/pathfinder_core/Cargo.lock linguist-generated=true
