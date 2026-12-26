@@ -128,6 +128,25 @@ class SQLiteStore:
                     blueprint_json TEXT NOT NULL,
                     created_at TEXT NOT NULL
                 );
+
+                CREATE TABLE IF NOT EXISTS public_knowledge_cache (
+                    cache_key TEXT PRIMARY KEY,
+                    mode TEXT NOT NULL,
+                    normalized_query TEXT NOT NULL,
+                    query_text TEXT NOT NULL,
+                    repo_urls_json TEXT NOT NULL DEFAULT '[]',
+                    commit_shas_json TEXT NOT NULL DEFAULT '{}',
+                    file_shas_json TEXT NOT NULL DEFAULT '{}',
+                    doc_hashes_json TEXT NOT NULL DEFAULT '[]',
+                    grounding_score REAL NOT NULL,
+                    deliverable_json TEXT NOT NULL,
+                    markdown_report TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_public_knowledge_mode
+                    ON public_knowledge_cache (mode, updated_at DESC);
                 """
             )
 
@@ -420,6 +439,95 @@ class SQLiteStore:
                 (cache_key,),
             ).fetchone()
         return json.loads(row["blueprint_json"]) if row else None
+
+    def upsert_public_knowledge_entry(
+        self,
+        *,
+        cache_key: str,
+        mode: str,
+        normalized_query: str,
+        query_text: str,
+        repo_urls: list[str],
+        commit_shas: dict[str, str],
+        file_shas: dict[str, dict[str, str]],
+        doc_hashes: list[str],
+        grounding_score: float,
+        deliverable: dict[str, Any],
+        markdown_report: str,
+        is_private: bool = False,
+    ) -> None:
+        """Store a verified, public synthesis entry. Hard-blocks private entries."""
+        if is_private:
+            raise ValueError("Private repository syntheses must never enter the shared knowledge cache.")
+        now = utc_now_iso()
+        with self.connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO public_knowledge_cache (
+                    cache_key, mode, normalized_query, query_text,
+                    repo_urls_json, commit_shas_json, file_shas_json, doc_hashes_json,
+                    grounding_score, deliverable_json, markdown_report, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(cache_key) DO UPDATE SET
+                    query_text = excluded.query_text,
+                    commit_shas_json = excluded.commit_shas_json,
+                    file_shas_json = excluded.file_shas_json,
+                    doc_hashes_json = excluded.doc_hashes_json,
+                    grounding_score = excluded.grounding_score,
+                    deliverable_json = excluded.deliverable_json,
+                    markdown_report = excluded.markdown_report,
+                    updated_at = excluded.updated_at
+                """,
+                (
+                    cache_key,
+                    mode,
+                    normalized_query,
+                    query_text,
+                    json.dumps(sorted(set(repo_urls))),
+                    json.dumps(commit_shas),
+                    json.dumps(file_shas),
+                    json.dumps(sorted(set(doc_hashes))),
+                    float(grounding_score),
+                    json.dumps(deliverable, ensure_ascii=False),
+                    markdown_report,
+                    now,
+                    now,
+                ),
+            )
+
+    def list_public_knowledge_entries(self, *, mode: str, limit: int = 100) -> list[dict[str, Any]]:
+        """Load candidate verified public knowledge entries for KnowledgeMatcher scoring."""
+        with self.connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT cache_key, mode, normalized_query, query_text,
+                       repo_urls_json, commit_shas_json, file_shas_json, doc_hashes_json,
+                       grounding_score, deliverable_json, markdown_report, created_at, updated_at
+                FROM public_knowledge_cache
+                WHERE mode = ?
+                ORDER BY updated_at DESC
+                LIMIT ?
+                """,
+                (mode, limit),
+            ).fetchall()
+        return [
+            {
+                "cache_key": r["cache_key"],
+                "mode": r["mode"],
+                "normalized_query": r["normalized_query"],
+                "query_text": r["query_text"],
+                "repo_urls": json.loads(r["repo_urls_json"]),
+                "commit_shas": json.loads(r["commit_shas_json"]),
+                "file_shas": json.loads(r["file_shas_json"]),
+                "doc_hashes": json.loads(r["doc_hashes_json"]),
+                "grounding_score": float(r["grounding_score"]),
+                "deliverable": json.loads(r["deliverable_json"]),
+                "markdown_report": r["markdown_report"],
+                "created_at": r["created_at"],
+                "updated_at": r["updated_at"],
+            }
+            for r in rows
+        ]
 
     @staticmethod
     def build_safe_fts_query(query: str) -> str:
