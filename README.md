@@ -56,13 +56,8 @@ PathFinder/
 - [x] **M1 — Foundation & Contracts:** Monorepo scaffold, SQLite WAL + FTS5 schema, SHA-256 isolated ChromaDB collections, SSRF & upload guards (20 MB cap, magic signatures), RAM-only secret context (`X-LLM-Api-Key`, `X-GitHub-Token`), async job runner + SSE streaming (`/api/v1/runs`), and `pytest` suite.
 - [x] **M2 — Tiered LLM Gateway & Hybrid RAG:** Automatic failover (`BYOK -> Gemini -> Groq -> OpenRouter -> Ollama -> 0-Token Evidence Workbench`), section-aware PDF/PPTX/TXT loaders, SQLite FTS5 + Chroma RRF search (`k=60`), durable LangGraph `AsyncSqliteSaver` checkpointing, and `POST /api/v1/runs/{run_id}/resume`.
 - [x] **M3 — GitHub Profiler, Static AST/Blast-Radius & TinyFish:** `RepoProfiler` Protocol, frozen `RepoBlueprint` (with `commit_sha`, `tree_sha`, and per-file Git blob `file_shas`), Python stdlib `ast` + manifest parsers (`pyproject.toml`, `requirements*.txt`, `package.json`, `Cargo.toml`, `go.mod`) + JS/TS scanner, iterative BFS blast-radius graph, GitHub REST client (commit-SHA cache + `private: true` defense-in-depth override), and SSRF-guarded TinySearch & TinyFetch clients (**33/33 tests passing** + live verified).
-- [ ] **M4 — Bounded Agent, Grounding Verifier, Learning Gap Engine, Knowledge Cache & Export:**
-  - Multi-repo input (`repo_urls`, up to 3 repos) + strict Pydantic `SoftwarePlan`, `LiteratureReport`, and `GapReport`
-  - **Gap Analysis Engine:** Detects `coverage`, `prerequisite`, `contradiction`, and `Paper <-> Repo` implementation gaps, with an ordered **Bridge Path / Reading Order** and bounded TinySearch bridge links
-  - Deterministic **Grounding Verifier** (paths, symbols, URLs -> `grounding_score`)
-  - **Verified-Only Public Knowledge Cache** (`HIT_EXACT` / `HIT_REFINE` / `MISS`) behind `KnowledgeMatcher` Protocol
-  - `fpdf2` PDF report & BibTeX export + `evals/` benchmark harness
-- [ ] **M5 — Rust `PyO3` Core & Benchmarks:** Native `crates/pathfinder_core` (`ignore`, `tree-sitter`, `petgraph`, `rayon`) implementing `RepoProfiler` and `KnowledgeMatcher` + blob-SHA delta diffing, benchmarked against pure Python.
+- [x] **M4 — Bounded Agent, Grounding Verifier, Learning Gap Engine, Knowledge Cache & Export:** Multi-repo input (`repo_urls`, up to 3 repos), strict Pydantic `SoftwarePlan` / `LiteratureReport` / `GapReport`, O(N) deterministic **Gap Analysis Engine** (`coverage`, `prerequisite`, `contradiction`, `implementation` + Bridge Path + bounded TinySearch bridge links), deterministic **Grounding Verifier** (paths, symbols, docs, URLs -> real `grounding_score`), **Verified-Only Public Knowledge Cache** (`HIT_EXACT` / `HIT_REFINE` / `MISS` with blob-SHA delta diffing behind `KnowledgeMatcher`), `fpdf2` PDF & BibTeX export, updated `docs/API_CONTRACT.md` (`v2.0.0-m4`), and `evals/run_evals.py` (**38/38 tests passing**).
+- [ ] **M5 — Rust `PyO3` Core & Benchmarks:** Native `crates/pathfinder_core` (`ignore`, `tree-sitter`, `petgraph`, `rayon`) implementing `RepoProfiler` and `KnowledgeMatcher` + blob-SHA delta diffing, benchmarked against pure Python (`15.6 ms` / 1k entries baseline).
 
 ---
 
