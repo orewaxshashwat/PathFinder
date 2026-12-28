@@ -139,7 +139,10 @@ export default function GalleryRibbon3D({ progressRef, onActiveChange }: Gallery
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.setSize(width, height);
+    renderer.setSize(width, height, false);
+    renderer.domElement.style.width = "100%";
+    renderer.domElement.style.height = "100%";
+    renderer.domElement.style.display = "block";
     renderer.setClearColor(0x000000, 1);
     container.appendChild(renderer.domElement);
 
@@ -222,15 +225,18 @@ export default function GalleryRibbon3D({ progressRef, onActiveChange }: Gallery
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
 
-    const onResize = () => {
+    const syncSize = () => {
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
+      if (w <= 0 || h <= 0) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(w, h, false);
     };
-    window.addEventListener("resize", onResize);
+    const resizeObserver = new ResizeObserver(syncSize);
+    resizeObserver.observe(container);
+    window.addEventListener("resize", syncSize);
 
     let rafId = 0;
     const renderLoop = () => {
@@ -288,7 +294,8 @@ export default function GalleryRibbon3D({ progressRef, onActiveChange }: Gallery
     return () => {
       window.cancelAnimationFrame(rafId);
       window.removeEventListener("pointermove", onPointerMove);
-      window.removeEventListener("resize", onResize);
+      window.removeEventListener("resize", syncSize);
+      resizeObserver.disconnect();
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
       textures.forEach((tx) => tx.dispose());
