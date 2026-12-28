@@ -1,0 +1,73 @@
+@import "tailwindcss";
+
+:root {
+  --surface-light: #f4f4f5;
+  --surface-light-elevated: #ffffff;
+  --ink-light: #0d0d10;
+  --ink-light-muted: #71717a;
+  --border-light: rgba(13, 13, 16, 0.1);
+
+  --surface-dark: #000000;
+  --surface-dark-elevated: #0a0a0d;
+  --ink-dark: #ffffff;
+  --ink-dark-muted: #7c7c85;
+  --border-dark: rgba(255, 255, 255, 0.12);
+}
+
+html {
+  background-color: var(--surface-light);
+  color: var(--ink-light);
+  scroll-behavior: auto;
+  overflow-x: clip;
+}
+
+body {
+  font-family: var(--font-inter-tight), "Inter Tight", system-ui, -apple-system, sans-serif;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: clip;
+}
+
+.font-mono-tech {
+  font-family: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Signature Premotio frosted-glass pill */
+.glass-pill-light {
+  background: rgba(244, 244, 245, 0.72);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(13, 13, 16, 0.09);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+}
+
+.glass-pill-dark {
+  background: rgba(10, 10, 13, 0.68);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+}
+
+/* Subtle editorial grain overlay for depth without visual noise */
+.editorial-grain {
+  background-image: radial-gradient(rgba(13, 13, 16, 0.06) 0.5px, transparent 0.5px);
+  background-size: 4px 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
