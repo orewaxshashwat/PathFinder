@@ -714,3 +714,62 @@ class SQLiteStore:
                 (run_id, limit),
             ).fetchall()
         return [dict(r) for r in rows]
+
+    def list_chunks_by_run_grouped(
+        self,
+        run_id: str,
+        *,
+        per_doc_limit: int = 12,
+        max_docs: int = 10,
+    ) -> list[dict[str, Any]]:
+        """Return balanced representative chunks from every indexed document in a run.
+
+        Uses a SQLite window function so no uploaded paper gets starved out of the
+        deterministic Gap Matrix when a single paper dominates top-K query similarity.
+        """
+        with self.connect() as conn:
+            doc_rows = conn.execute(
+                """
+                SELECT DISTINCT filename
+                FROM chunks
+                WHERE run_id = ?
+                ORDER BY filename ASC
+                LIMIT ?
+                """,
+                (run_id, max_docs),
+            ).fetchall()
+            filenames = [str(r["filename"]) for r in doc_rows]
+            if not filenames:
+                return []
+            placeholders = ",".join("?" for _ in filenames)
+            rows = conn.execute(
+                f"""
+                WITH ranked AS (
+                    SELECT chunk_id, source_id, filename, page_or_slide, chunk_index,
+                           title, content, sha256,
+                           ROW_NUMBER() OVER (
+                               PARTITION BY filename
+                               ORDER BY COALESCE(page_or_slide, 0) ASC, chunk_index ASC
+                           ) AS rn
+                    FROM chunks
+                    WHERE run_id = ? AND filename IN ({placeholders})
+                )
+                SELECT chunk_id, source_id, filename, page_or_slide, chunk_index,
+                       title, content, sha256
+                FROM ranked
+                WHERE rn <= ?
+                ORDER BY filename ASC, COALESCE(page_or_slide, 0) ASC, chunk_index ASC
+                """,
+                (run_id, *filenames, per_doc_limit),
+            ).fetchall()
+        return [
+            {
+                **dict(r),
+                "citation": (
+                    f"{r['filename']} · p.{r['page_or_slide']}"
+                    if r["page_or_slide"] is not None
+                    else str(r["filename"])
+                ),
+            }
+            for r in rows
+        ]

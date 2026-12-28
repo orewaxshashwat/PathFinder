@@ -54,15 +54,147 @@ _PREREQ_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Canonical concept aliases reducing false "missing" cells across papers & codebases.
+_CONCEPT_ALIASES: dict[str, str] = {
+    "auth": "authentication",
+    "authn": "authentication",
+    "authz": "authorization",
+    "oauth": "authentication",
+    "oauth2": "authentication",
+    "jwt": "authentication",
+    "authenticate": "authentication",
+    "authenticated": "authentication",
+    "authenticating": "authentication",
+    "throttling": "rate-limit",
+    "throttle": "rate-limit",
+    "throttled": "rate-limit",
+    "rate-limiter": "rate-limit",
+    "rate-limiting": "rate-limit",
+    "limiter": "rate-limit",
+    "limiting": "rate-limit",
+    "embedding": "embedding",
+    "embeddings": "embedding",
+    "embedder": "embedding",
+    "vector": "vector",
+    "vectors": "vector",
+    "vectorized": "vector",
+    "transformer": "transformer",
+    "transformers": "transformer",
+    "tokenization": "tokenizer",
+    "tokenize": "tokenizer",
+    "tokenized": "tokenizer",
+    "tokens": "token",
+    "caching": "cache",
+    "cached": "cache",
+    "caches": "cache",
+    "pytest": "testing",
+    "unittest": "testing",
+    "tests": "testing",
+    "test": "testing",
+    "tested": "testing",
+    "async": "asynchronous",
+    "sync": "synchronous",
+    "non-linear": "nonlinear",
+    "non-ideal": "nonideal",
+    "llms": "llm",
+    "fts5": "bm25",
+    "fts": "bm25",
+    "rrf": "fusion",
+    "monorepo": "multirepo",
+    "multi-repo": "multirepo",
+    "optimizing": "optimization",
+    "optimize": "optimization",
+    "optimized": "optimization",
+    "evaluating": "evaluation",
+    "evaluate": "evaluation",
+    "evaluated": "evaluation",
+    "evals": "evaluation",
+    "indexing": "index",
+    "indexed": "index",
+    "indexes": "index",
+    "retrieval": "retrieve",
+    "retrieving": "retrieve",
+    "retrieved": "retrieve",
+    "verifying": "verification",
+    "verify": "verification",
+    "verified": "verification",
+    "verifier": "verification",
+    "profiling": "profiler",
+    "profiled": "profiler",
+    "profiler": "profiler",
+    "concurrency": "concurrent",
+    "parallelism": "parallel",
+    "parallelized": "parallel",
+    "quantized": "quantization",
+    "quantize": "quantization",
+    "distilled": "distillation",
+    "distill": "distillation",
+    "finetune": "finetuning",
+    "fine-tune": "finetuning",
+    "fine-tuning": "finetuning",
+}
+
+_PROTECTED_TERMS = {
+    "equilibrium", "transient", "reversible", "irreversible", "linear", "nonlinear",
+    "static", "dynamic", "synchronous", "asynchronous", "dense", "sparse",
+    "offline", "online", "centralized", "distributed", "local", "cloud",
+    "supervised", "unsupervised", "deterministic", "stochastic", "ideal", "real",
+    "analysis", "hypothesis", "thesis", "basis", "matrix", "series", "species",
+    "process", "stress", "access", "class", "loss", "bias", "focus", "status",
+}
+
+
+def canonicalize_concept(raw: str) -> str:
+    """Normalize morphological variants and common technical aliases to one canonical key."""
+    tok = raw.lower().strip("_-")
+    if not tok:
+        return ""
+    if tok in _CONCEPT_ALIASES:
+        return _CONCEPT_ALIASES[tok]
+    if tok in _PROTECTED_TERMS:
+        return tok
+    # Lightweight deterministic stemming (avoid over-stemming short technical identifiers).
+    if len(tok) > 6 and tok.endswith("ies"):
+        stem = tok[:-3] + "y"
+    elif len(tok) > 7 and tok.endswith("ing"):
+        stem = tok[:-3]
+    elif len(tok) > 6 and tok.endswith("ers"):
+        stem = tok[:-3]
+    elif len(tok) > 6 and tok.endswith("ed"):
+        stem = tok[:-2]
+    elif len(tok) > 5 and tok.endswith("es") and not tok.endswith(("sses", "xes", "ches", "shes")):
+        stem = tok[:-1]
+    elif len(tok) > 4 and tok.endswith("s") and not tok.endswith("ss"):
+        stem = tok[:-1]
+    else:
+        stem = tok
+    return _CONCEPT_ALIASES.get(stem, stem)
+
 
 def _extract_doc_terms(text: str, *, max_terms: int = 12) -> list[str]:
     counts: Counter[str] = Counter()
     for raw in _TOKEN_RE.findall(text):
-        tok = raw.lower().strip("_-")
-        if len(tok) < 4 or tok in _STOPWORDS or tok.isdigit():
+        lower = raw.lower().strip("_-")
+        if len(lower) < 4 or lower in _STOPWORDS or lower.isdigit():
             continue
-        counts[tok] += 1
+        canon = canonicalize_concept(lower)
+        if len(canon) < 3 or canon in _STOPWORDS:
+            continue
+        counts[canon] += 1
     return [term for term, count in counts.most_common(max_terms * 2) if count >= 1][:max_terms]
+
+
+def _extract_canonical_token_set(text: str) -> set[str]:
+    out: set[str] = set()
+    for raw in _TOKEN_RE.findall(text):
+        lower = raw.lower().strip("_-")
+        if len(lower) < 3 or lower in _STOPWORDS or lower.isdigit():
+            continue
+        out.add(lower)
+        canon = canonicalize_concept(lower)
+        if len(canon) >= 3:
+            out.add(canon)
+    return out
 
 
 def _repo_label(bp: RepoBlueprint) -> str:
@@ -87,24 +219,32 @@ def _has_tests(bp: RepoBlueprint) -> bool:
 
 def _repo_token_pool(bp: RepoBlueprint) -> set[str]:
     pool: set[str] = set()
+
+    def _add(raw_tok: str) -> None:
+        low = raw_tok.lower().strip("_-")
+        if len(low) >= 3:
+            pool.add(low)
+            canon = canonicalize_concept(low)
+            if len(canon) >= 3:
+                pool.add(canon)
+
     for lang in bp.languages.keys():
-        pool.add(lang.lower())
+        _add(lang)
     for deps in bp.dependencies.values():
         for dep in deps:
-            pool.add(dep.lower())
-            for part in re.split(r"[-_./]", dep.lower()):
-                if len(part) >= 3:
-                    pool.add(part)
+            _add(dep)
+            for part in re.split(r"[-_./]", dep):
+                _add(part)
     for path in bp.files:
-        for part in re.split(r"[/._-]", path.lower()):
-            if len(part) >= 3:
-                pool.add(part)
+        for part in re.split(r"[/._-]", path):
+            _add(part)
     for sym in bp.all_symbol_names():
-        low = sym.lower()
-        pool.add(low)
-        for part in re.split(r"([A-Z][a-z0-9]+)", sym):
-            if len(part) >= 3:
-                pool.add(part.lower())
+        _add(sym)
+        for part in re.split(r"([A-Z][a-z0-9]+|[_.\-])", sym):
+            _add(part)
+    # Recognize common bigram phrases encoded in file/symbol names (e.g. rate_limiter -> rate-limit).
+    if ("rate" in pool and "limit" in pool) or ("rate" in pool and "rate-limit" in pool):
+        pool.add("rate-limit")
     return pool
 
 
@@ -141,15 +281,28 @@ def analyze_gaps(
 
     # --- 1. Extract per-paper terms & prerequisite cues (O(N)) ---
     doc_texts: dict[str, str] = {}
+    doc_token_sets: dict[str, set[str]] = {}
+    doc_term_counts: dict[str, Counter[str]] = {}
     doc_terms: dict[str, list[str]] = {}
     doc_citations: dict[str, list[str]] = {}
     doc_assumed_terms: dict[str, set[str]] = defaultdict(set)
+    repo_pools = {_repo_label(bp): _repo_token_pool(bp) for bp in repo_blueprints}
 
     for label in doc_labels:
         doc_chunks = docs[label]
         combined = "\n".join(str(c.get("content") or "") for c in doc_chunks)
         doc_texts[label] = combined.lower()
-        doc_terms[label] = _extract_doc_terms(combined, max_terms=10)
+        counts: Counter[str] = Counter()
+        for raw in _TOKEN_RE.findall(combined):
+            lower = raw.lower().strip("_-")
+            if len(lower) < 4 or lower in _STOPWORDS or lower.isdigit():
+                continue
+            canon = canonicalize_concept(lower)
+            if len(canon) >= 3 and canon not in _STOPWORDS:
+                counts[canon] += 1
+        doc_term_counts[label] = counts
+        doc_token_sets[label] = _extract_canonical_token_set(combined)
+        doc_terms[label] = [t for t, _ in counts.most_common(12)]
         doc_citations[label] = sorted(
             {str(c.get("citation") or label) for c in doc_chunks if c.get("citation") or label}
         )[:3]
@@ -179,15 +332,16 @@ def analyze_gaps(
         for term in ranked_terms:
             status_map: dict[str, CoverageStatus] = {}
             for label in doc_labels:
-                if term in doc_assumed_terms[label] and doc_texts[label].count(term) <= 2:
+                in_doc = term in doc_token_sets[label]
+                if term in doc_assumed_terms[label] and doc_term_counts[label].get(term, 0) <= 2:
                     status_map[label] = "assumed"
-                elif term in doc_texts[label]:
+                elif in_doc:
                     status_map[label] = "covered"
                 else:
                     status_map[label] = "missing"
             for bp in repo_blueprints:
                 rlabel = _repo_label(bp)
-                status_map[rlabel] = "covered" if term in _repo_token_pool(bp) else "missing"
+                status_map[rlabel] = "covered" if term in repo_pools[rlabel] else "missing"
             term_presence[term] = status_map
             matrix.append(ConceptMatrixRow(concept=term, kind="technical_concept", source_status=status_map))
 
@@ -448,8 +602,9 @@ def format_gap_report_markdown(report: GapReport) -> str:
         lines.append("### Detected Gaps")
         for idx, g in enumerate(report.gaps, start=1):
             refs = ", ".join(f"`{r}`" for r in g.evidence_refs[:3])
+            origin_tag = " · llm_verified" if g.origin == "llm_verified" else ""
             lines.append(
-                f"{idx}. **[{g.gap_type.upper()} · {g.severity}] {g.title}** — {g.missing_piece}"
+                f"{idx}. **[{g.gap_type.upper()} · {g.severity}{origin_tag}] {g.title}** — {g.missing_piece}"
                 + (f" _(refs: {refs})_" if refs else "")
             )
             if g.bridge_action:
