@@ -76,6 +76,7 @@ Key event types:
 - `rag_indexed`, `rag_retrieved`
 - `gap_matrix_built` *(includes `compared_sources`, `matrix_rows`, `gaps_found`, `bridge_steps`)*
 - `provider_fallback`, `llm_completed`
+- `deep_gaps_merged` *(includes `proposed`, `added_verified`, `dropped_ungrounded` for LLM semantic gaps merged into `gap_report`)*
 - `bridge_links_found` *(bounded TinySearch bridge links for top 1–2 gaps)*
 - `grounding_verified` *(real `grounding_score`, verified/unverified counts, `passed_cache_gate`)*
 - `knowledge_cached` *(only emitted for verified, non-degraded public runs scoring >= 0.75)*
@@ -87,7 +88,7 @@ Key event types:
 
 - `milestone_stage`: `"M4_AGENT_VERIFIER_GAP_PIPELINE"`
 - `repo_blueprint` *(first repo)* & `repo_blueprints` *(array of up to 3, including `file_shas`, `import_graph`, `reverse_import_graph`)*
-- `gap_report`: `{ compared_sources, concept_matrix, gaps, bridge_path, summary }`
+- `gap_report`: `{ compared_sources, concept_matrix, gaps (each with origin: "deterministic" | "llm_verified"), bridge_path, summary }`
 - `software_plan` *(codebase runs)* or `literature_report` *(research runs)*
 - `grounding_report`: `{ grounding_score, verified_paths, unverified_paths, verified_symbols, unverified_symbols, verified_urls, unverified_urls, verified_docs, unverified_docs, passed_cache_gate, notes }`
 - `knowledge_cache`: `{ status, cache_key, similarity_score, repo_deltas, reason }`
