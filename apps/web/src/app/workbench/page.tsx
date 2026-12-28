@@ -35,18 +35,20 @@ export default function WorkbenchPreviewPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#050507] text-white px-6 md:px-14 lg:px-20 py-10">
+    <div className="min-h-screen bg-[#070709] text-[#f7f6f2] px-6 md:px-14 lg:px-20 py-10">
       <div className="mx-auto max-w-5xl">
         <header className="flex items-center justify-between border-b border-white/10 pb-6">
           <Link
             href="/"
-            className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-1.5 text-sm text-white/80 hover:text-white hover:border-white/40 transition"
+            className="inline-flex items-center gap-2 rounded-full border border-white/15 px-4 py-1.5 text-sm text-white/80 hover:text-white hover:border-[#ff4d1c] transition"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Showcase</span>
           </Link>
           <div className="flex items-center gap-2 font-semibold tracking-tight text-sm">
-            <Compass className="h-4 w-4" />
+            <span className="flex h-6 w-6 items-center justify-center rounded-md bg-[#ff4d1c] text-white">
+              <Compass className="h-3.5 w-3.5" />
+            </span>
             <span>pathfinder workbench</span>
           </div>
         </header>

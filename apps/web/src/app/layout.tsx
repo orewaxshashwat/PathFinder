@@ -27,7 +27,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${interTight.variable} ${jetbrainsMono.variable}`}>
-      <body className="antialiased selection:bg-black selection:text-white">
+      <body className="antialiased selection:bg-[#ff4d1c] selection:text-white">
         <SecretsProvider>{children}</SecretsProvider>
       </body>
     </html>

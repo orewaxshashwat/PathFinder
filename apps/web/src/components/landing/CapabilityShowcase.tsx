@@ -284,32 +284,42 @@ const CAPABILITIES: CapabilityItem[] = [
  */
 export function CapabilityShowcase() {
   const [activeId, setActiveId] = useState<string>(CAPABILITIES[0].id);
-  const active = CAPABILITIES.find((c) => c.id === activeId) ?? CAPABILITIES[0];
+  const [direction, setDirection] = useState<number>(1);
+  const activeIdx = Math.max(0, CAPABILITIES.findIndex((c) => c.id === activeId));
+  const active = CAPABILITIES[activeIdx] ?? CAPABILITIES[0];
+
+  const selectCapability = (nextId: string) => {
+    const nextIdx = CAPABILITIES.findIndex((c) => c.id === nextId);
+    if (nextIdx !== -1 && nextIdx !== activeIdx) {
+      setDirection(nextIdx > activeIdx ? 1 : -1);
+      setActiveId(nextId);
+    }
+  };
 
   return (
     <section
       id="capabilities"
-      className="relative bg-[#f4f4f5] text-[#0d0d10] py-28 sm:py-36 px-6 md:px-14 lg:px-20"
+      className="relative bg-[#f3f1ec] text-[#101012] py-28 sm:py-36 px-6 md:px-14 lg:px-20"
     >
       <div className="mx-auto max-w-7xl">
         <div className="mb-14 flex flex-col gap-4 md:flex-row md:items-end md:justify-between border-b border-black/10 pb-8">
           <div>
-            <p className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-black/45 mb-3">
+            <p className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-[#ff4d1c] mb-3">
               System Architecture · 01 — 06
             </p>
             <h2 className="text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-[-0.035em] leading-[0.98]">
               Engineered to verify,
               <br />
-              not improvise.
+              <span className="text-[#101012]/40">not improvise.</span>
             </h2>
           </div>
-          <p className="max-w-sm text-sm sm:text-[15px] leading-relaxed text-black/55">
-            Hover or select any layer below to inspect the exact contract, Rust primitive, or anti-hallucination gate running underneath PathFinder.
+          <p className="max-w-sm text-sm sm:text-[15px] leading-relaxed text-[#101012]/58">
+            Click any layer below to slide into the exact contract, Rust primitive, or anti-hallucination gate running underneath PathFinder.
           </p>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
-          {/* Stacked vertical category list (Premotio signature) */}
+          {/* Stacked vertical category list with sliding vermilion indicator bar */}
           <div className="lg:col-span-5 flex flex-col" role="tablist" aria-label="PathFinder capabilities">
             {CAPABILITIES.map((item) => {
               const isActive = item.id === active.id;
@@ -319,21 +329,28 @@ export function CapabilityShowcase() {
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onFocus={() => setActiveId(item.id)}
-                  onClick={() => setActiveId(item.id)}
-                  className={`group flex items-center justify-between border-b border-black/10 py-4 sm:py-5 text-left transition-all duration-300 cursor-pointer ${
-                    isActive ? "text-[#0d0d10]" : "text-black/30 hover:text-black/75"
+                  onFocus={() => selectCapability(item.id)}
+                  onClick={() => selectCapability(item.id)}
+                  className={`relative group flex items-center justify-between border-b border-black/10 py-4 sm:py-5 pl-3 text-left transition-colors duration-300 cursor-pointer ${
+                    isActive ? "text-[#101012]" : "text-[#101012]/28 hover:text-[#101012]/72"
                   }`}
                 >
+                  {isActive && (
+                    <motion.span
+                      layoutId="capability-active-bar"
+                      transition={{ type: "spring", stiffness: 420, damping: 34 }}
+                      className="absolute left-0 top-3 bottom-3 w-[3px] rounded-full bg-[#ff4d1c]"
+                    />
+                  )}
                   <div className="flex items-center gap-3 sm:gap-4">
                     <span
                       className={`inline-flex items-center transition-all duration-300 ${
-                        isActive ? "opacity-100 translate-x-0" : "opacity-0 -translate-x-2 w-0 overflow-hidden"
+                        isActive ? "opacity-100 translate-x-0 text-[#ff4d1c]" : "opacity-0 -translate-x-2 w-0 overflow-hidden"
                       }`}
                     >
-                      <ArrowRight className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={2} />
+                      <ArrowRight className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={2.2} />
                     </span>
-                    <span className="font-mono-tech text-[11px] tabular-nums opacity-60">
+                    <span className="font-mono-tech text-[11px] tabular-nums opacity-65">
                       {item.index}
                     </span>
                     <span className="text-3xl sm:text-4xl lg:text-[42px] font-semibold tracking-[-0.03em] leading-none">
@@ -342,7 +359,7 @@ export function CapabilityShowcase() {
                   </div>
                   <span
                     className={`hidden sm:inline font-mono-tech text-[10px] uppercase tracking-[0.16em] transition-opacity ${
-                      isActive ? "opacity-60" : "opacity-0 group-hover:opacity-40"
+                      isActive ? "opacity-65" : "opacity-0 group-hover:opacity-40"
                     }`}
                   >
                     {item.tag}
@@ -352,29 +369,30 @@ export function CapabilityShowcase() {
             })}
           </div>
 
-          {/* Right interactive preview card */}
+          {/* Right interactive preview card with directional horizontal slide */}
           <div className="lg:col-span-7 lg:sticky lg:top-28">
-            <div className="relative overflow-hidden rounded-[28px] bg-[#08080a] text-white p-6 sm:p-8 border border-black/10 shadow-[0_32px_80px_-24px_rgba(0,0,0,0.35)] min-h-[460px] flex flex-col justify-between">
+            <div className="relative overflow-hidden rounded-[28px] bg-[#0a0a0d] text-[#f7f6f2] p-6 sm:p-8 border border-black/15 shadow-[0_36px_90px_-24px_rgba(16,16,18,0.42)] min-h-[470px] flex flex-col justify-between">
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-white/[0.06] blur-3xl"
+                className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-[#ff4d1c]/[0.11] blur-3xl"
               />
-              <AnimatePresence mode="wait">
+              <AnimatePresence mode="wait" custom={direction}>
                 <motion.div
                   key={active.id}
-                  initial={{ opacity: 0, y: 14, filter: "blur(4px)" }}
-                  animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                  exit={{ opacity: 0, y: -10, filter: "blur(4px)" }}
-                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  custom={direction}
+                  initial={{ opacity: 0, x: direction > 0 ? 34 : -34, filter: "blur(3px)" }}
+                  animate={{ opacity: 1, x: 0, filter: "blur(0px)" }}
+                  exit={{ opacity: 0, x: direction > 0 ? -24 : 24, filter: "blur(3px)" }}
+                  transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
                   className="relative z-10 flex flex-col gap-6 h-full justify-between"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-4 mb-5">
-                      <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-white/75">
-                        {active.icon}
+                      <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-white/80">
+                        <span className="text-[#ff4d1c]">{active.icon}</span>
                         {active.tag}
                       </span>
-                      <span className="font-mono-tech text-[11px] text-white/40 tabular-nums">
+                      <span className="font-mono-tech text-[11px] text-white/45 tabular-nums">
                         {active.index} / 06
                       </span>
                     </div>
@@ -382,7 +400,7 @@ export function CapabilityShowcase() {
                     <h3 className="text-2xl sm:text-3xl font-semibold tracking-[-0.025em] leading-[1.12] max-w-xl">
                       {active.title}
                     </h3>
-                    <p className="mt-3 text-sm leading-relaxed text-white/55 max-w-xl">
+                    <p className="mt-3 text-sm leading-relaxed text-white/60 max-w-xl">
                       {active.description}
                     </p>
                   </div>

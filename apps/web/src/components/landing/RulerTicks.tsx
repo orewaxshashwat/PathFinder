@@ -6,10 +6,10 @@ interface RulerTicksProps {
 
 const TICK_COUNT = 28;
 
-/** Signature Premotio vertical ruler ticks along left and right viewport margins. */
+/** Premotio-inspired vertical ruler ticks with subtle Swiss vermilion major markers. */
 export function RulerTicks({ tone = "light" }: RulerTicksProps) {
-  const color = tone === "dark" ? "bg-white/25" : "bg-black/20";
-  const colorMajor = tone === "dark" ? "bg-white/55" : "bg-black/45";
+  const color = tone === "dark" ? "bg-white/20" : "bg-[#101012]/16";
+  const colorMajor = tone === "dark" ? "bg-[#ff4d1c]/70" : "bg-[#ff4d1c]/60";
 
   return (
     <div aria-hidden="true" className="pointer-events-none absolute inset-y-8 inset-x-0 z-10 hidden md:block">
@@ -17,7 +17,9 @@ export function RulerTicks({ tone = "light" }: RulerTicksProps) {
         {Array.from({ length: TICK_COUNT }).map((_, i) => (
           <span
             key={`l-${i}`}
-            className={`block h-px ${i % 5 === 0 ? `w-3.5 ${colorMajor}` : `w-2 ${color}`}`}
+            className={`block h-px transition-colors duration-300 ${
+              i % 7 === 0 ? `w-4 ${colorMajor}` : i % 3 === 0 ? `w-2.5 ${color}` : `w-1.5 ${color}`
+            }`}
           />
         ))}
       </div>
@@ -25,7 +27,9 @@ export function RulerTicks({ tone = "light" }: RulerTicksProps) {
         {Array.from({ length: TICK_COUNT }).map((_, i) => (
           <span
             key={`r-${i}`}
-            className={`block h-px ${i % 5 === 0 ? `w-3.5 ${colorMajor}` : `w-2 ${color}`}`}
+            className={`block h-px transition-colors duration-300 ${
+              i % 7 === 0 ? `w-4 ${colorMajor}` : i % 3 === 0 ? `w-2.5 ${color}` : `w-1.5 ${color}`
+            }`}
           />
         ))}
       </div>
