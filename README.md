@@ -7,7 +7,7 @@ When you give PathFinder a GitHub repository, research paper(s), or a technical 
 1. **Reads first:** Maps out real repository files, dependencies, code symbols, papers, and web sources *before* asking the AI anything.
 2. **Shows its proof:** Every recommendation points to the exact file, page/slide, or URL it came from.
 3. **Double-checks itself:** Verifies cited paths, symbols, and URLs deterministically and surfaces a real **Grounding Score**.
-4. **Finds the gaps:** Spots missing concepts, prerequisite jumps, contradictions, and Paper ↔ Repo implementation gaps—with an ordered bridge/reading path and real links to fill them *(Milestone 4)*.
+4. **Finds the gaps:** Spots missing concepts, prerequisite jumps, contradictions, and Paper ↔ Repo implementation gaps—combining canonical concept normalization, balanced per-paper retrieval, and citation-verified LLM deep gaps with an ordered bridge/reading path and real links to fill them *(M4 + M5.5)*.
 5. **Remembers verified answers:** Saves high-trust, public results so future similar questions finish faster and refine intelligently over time—and keeps working in 0-Token offline mode if all AI providers hit rate limits.
 
 > **Technical Stack:** Python 3.14 (FastAPI + Bounded LangGraph + SQLite WAL/FTS5 + ChromaDB) + Rust (`PyO3` / `maturin`) + Next.js (TypeScript)  
@@ -20,7 +20,7 @@ When you give PathFinder a GitHub repository, research paper(s), or a technical 
 | Layer | Mechanism | Goal |
 | :--- | :--- | :--- |
 | **1. Ground Truth Before AI** | GitHub REST API, `RepoBlueprint`, `commit_sha` / `file_shas`, static AST & import graph, TinySearch/TinyFetch | Model never guesses what files, symbols, or URLs exist |
-| **2. Cited Hybrid Retrieval** | SQLite FTS5 (BM25) + SHA-256 isolated ChromaDB fused via Reciprocal Rank Fusion (`k=60`) | Exact `[file · p.X]` provenance tags instead of unranked dumps |
+| **2. Cited Hybrid Retrieval** | Balanced SQLite FTS5 (BM25) + SHA-256 isolated ChromaDB fused via RRF (`k=60`) with `sub_queries` expansion & per-doc guarantees | Every uploaded paper stays represented with exact `[file · p.X]` provenance |
 | **3. Deterministic Grounding Audit** | Mechanical check of every cited file path, symbol, document, and URL *(M4)* | Real `grounding_score` that catches and flags unverified claims |
 | **4. Verified-Only Knowledge Cache** | Only public, non-degraded, high-score runs enter cache; stale refs caught via blob-SHA delta diffing *(M4 + M5)* | Never recycles hallucinations or stale repo plans |
 
@@ -58,6 +58,7 @@ PathFinder/
 - [x] **M3 — GitHub Profiler, Static AST/Blast-Radius & TinyFish:** `RepoProfiler` Protocol, frozen `RepoBlueprint` (with `commit_sha`, `tree_sha`, and per-file Git blob `file_shas`), Python stdlib `ast` + manifest parsers (`pyproject.toml`, `requirements*.txt`, `package.json`, `Cargo.toml`, `go.mod`) + JS/TS scanner, iterative BFS blast-radius graph, GitHub REST client (commit-SHA cache + `private: true` defense-in-depth override), and SSRF-guarded TinySearch & TinyFetch clients (**33/33 tests passing** + live verified).
 - [x] **M4 — Bounded Agent, Grounding Verifier, Learning Gap Engine, Knowledge Cache & Export:** Multi-repo input (`repo_urls`, up to 3 repos), strict Pydantic `SoftwarePlan` / `LiteratureReport` / `GapReport`, O(N) deterministic **Gap Analysis Engine** (`coverage`, `prerequisite`, `contradiction`, `implementation` + Bridge Path + bounded TinySearch bridge links), deterministic **Grounding Verifier** (paths, symbols, docs, URLs -> real `grounding_score`), **Verified-Only Public Knowledge Cache** (`HIT_EXACT` / `HIT_REFINE` / `MISS` with blob-SHA delta diffing behind `KnowledgeMatcher`), `fpdf2` PDF & BibTeX export, updated `docs/API_CONTRACT.md` (`v2.0.0-m4`), and `evals/run_evals.py` (**38/38 tests passing**).
 - [x] **M5 — Rust `PyO3` Core & Benchmarks:** Native [`crates/pathfinder_core`](crates/pathfinder_core/Cargo.toml) (`ignore`, `petgraph`, `rayon`, `sha2`) implementing `RustHybridProfiler` (`RepoProfiler` with docstring/block-comment skipping, full monorepo import resolution, and integer-indexed `RustBlastGraph`), `RustKnowledgeMatcher` (`KnowledgeMatcher` with lazy zero-waste `PyDict` overlap pruning and versioned `RustKnowledgeIndex` wired to metadata-only SQLite scans), and automatic pure-Python fallback (**6/6 `cargo test` + 46/46 `pytest` passing**).
+- [x] **M5.5 — Deep Gap Accuracy & Balanced Retrieval:** Window-function grouped SQLite scan (`list_chunks_by_run_grouped`), multi-query `retrieve_balanced()` using planner `sub_queries` with `min_per_doc=2` (prevents paper starvation), canonical concept aliases & safe stemming (`canonicalize_concept`), and grounded 2-layer `deep_gaps` (`origin: "deterministic" | "llm_verified"`, ungrounded refs stripped & empty proposals dropped, `deep_gaps_merged` SSE event) (**50/50 `pytest` passing**, `evals/run_evals.py` passing).
 
 ### Milestone 5 Benchmark Snapshot (`Python 3.14` vs. `rust-pyo3-v2`)
 
