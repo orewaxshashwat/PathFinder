@@ -7,14 +7,20 @@ Stages (strictly max 2 LLM calls + max 2 TinySearch bridge lookups — no runawa
 4. verify_and_bridge   -> Deterministic Grounding Verifier + bounded TinySearch bridge links
 """
 
-from collections.abc import Awaitable, Callable
+import asyncio
+from collections.abc import Awaitable, Callable, Sequence
 import json
+import re
 from typing import Any, TypedDict
 
 from langgraph.graph import END, StateGraph
 
 from app.agents.checkpoint import CheckpointManager
-from app.analysis.gap_engine import analyze_gaps, format_gap_report_markdown
+from app.analysis.gap_engine import (
+    analyze_gaps,
+    canonicalize_concept,
+    format_gap_report_markdown,
+)
 from app.profiler.schemas import RepoBlueprint
 from app.providers.llm_router import LLMRouter
 from app.providers.schemas import AllProvidersExhaustedError, LLMRequest
@@ -107,22 +113,23 @@ def _parse_structured_synthesis(
     raw_text: str,
     *,
     intent: str,
-) -> tuple[str, SoftwarePlan | None, LiteratureReport | None]:
-    """Extract optional structured Pydantic contract alongside clean Markdown."""
+) -> tuple[str, SoftwarePlan | None, LiteratureReport | None, list[dict[str, Any]]]:
+    """Extract optional structured Pydantic contracts + grounded deep_gaps alongside Markdown."""
     cleaned = _strip_json_fences(raw_text)
     if not cleaned.startswith("{"):
-        return raw_text.strip(), None, None
+        return raw_text.strip(), None, None, []
     try:
         data = json.loads(cleaned)
     except Exception:
-        return raw_text.strip(), None, None
+        return raw_text.strip(), None, None, []
 
     if not isinstance(data, dict):
-        return raw_text.strip(), None, None
+        return raw_text.strip(), None, None, []
 
     markdown = str(data.get("markdown_report") or "").strip()
     software_plan: SoftwarePlan | None = None
     literature_report: LiteratureReport | None = None
+    raw_deep_gaps: list[dict[str, Any]] = []
 
     if isinstance(data.get("software_plan"), dict):
         try:
@@ -134,6 +141,8 @@ def _parse_structured_synthesis(
             literature_report = LiteratureReport.model_validate(data["literature_report"])
         except Exception:
             literature_report = None
+    if isinstance(data.get("deep_gaps"), list):
+        raw_deep_gaps = [item for item in data["deep_gaps"][:6] if isinstance(item, dict)]
 
     if not markdown:
         if software_plan is not None:
@@ -158,7 +167,158 @@ def _parse_structured_synthesis(
         else:
             markdown = raw_text.strip()
 
-    return markdown, software_plan, literature_report
+    return markdown, software_plan, literature_report, raw_deep_gaps
+
+
+_VALID_GAP_TYPES = {"coverage", "prerequisite", "contradiction", "implementation"}
+_VALID_SEVERITIES = {"high", "medium", "low"}
+
+
+def _title_token_set(text: str) -> set[str]:
+    return {
+        canonicalize_concept(tok)
+        for tok in re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", text.lower())
+        if len(tok) >= 3
+    }
+
+
+def _is_ref_grounded(
+    raw_ref: str,
+    *,
+    allowed_docs: set[str],
+    allowed_repos: set[str],
+    repo_paths: set[str],
+    repo_suffixes: set[str],
+) -> bool:
+    clean = raw_ref.strip().strip("`[]")
+    if not clean:
+        return False
+    low = clean.lower()
+    # Strip trailing page marker such as "paper.pdf · p.2" or "paper.pdf, p.2".
+    doc_base = low.split("·")[0].split("•")[0].split(", p.")[0].strip()
+    if doc_base in allowed_docs or low in allowed_docs:
+        return True
+    if doc_base in allowed_repos or low in allowed_repos:
+        return True
+    norm_path = clean.replace("\\", "/").lstrip("./")
+    if norm_path in repo_paths or norm_path in repo_suffixes:
+        return True
+    return False
+
+
+def _merge_verified_deep_gaps(
+    gap_report: GapReport | None,
+    raw_deep_gaps: list[dict[str, Any]],
+    *,
+    known_doc_names: Sequence[str],
+    repo_blueprints: Sequence[RepoBlueprint],
+    max_added: int = 4,
+) -> tuple[GapReport | None, int, int]:
+    """Deterministically verify LLM-proposed deep_gaps and merge unique grounded items.
+
+    Returns ``(updated_report, added_count, dropped_ungrounded_count)``.
+    """
+    if not raw_deep_gaps:
+        return gap_report, 0, 0
+
+    allowed_docs = {d.strip().lower() for d in known_doc_names if d and d.strip()}
+    allowed_repos = {f"{bp.owner}/{bp.repo}".lower() for bp in repo_blueprints}
+    allowed_repos.update(bp.repo_url.lower() for bp in repo_blueprints)
+    repo_paths: set[str] = set()
+    repo_suffixes: set[str] = set()
+    for bp in repo_blueprints:
+        for path in bp.files:
+            clean = path.replace("\\", "/").lstrip("./")
+            repo_paths.add(clean)
+            parts = clean.split("/")
+            for idx in range(len(parts)):
+                repo_suffixes.add("/".join(parts[idx:]))
+
+    base_report = gap_report or GapReport(
+        compared_sources=[*sorted(set(known_doc_names)), *(f"{bp.owner}/{bp.repo}" for bp in repo_blueprints)]
+    )
+    existing_gaps = list(base_report.gaps)
+    existing_title_sets = [_title_token_set(g.title) for g in existing_gaps]
+
+    added: list[GapItem] = []
+    dropped_ungrounded = 0
+
+    for item in raw_deep_gaps:
+        if len(added) >= max_added:
+            break
+        title = str(item.get("title") or "").strip()
+        missing_piece = str(item.get("missing_piece") or "").strip()
+        gap_type = str(item.get("gap_type") or "").strip().lower()
+        severity = str(item.get("severity") or "medium").strip().lower()
+        if not title or not missing_piece or gap_type not in _VALID_GAP_TYPES:
+            continue
+        if severity not in _VALID_SEVERITIES:
+            severity = "medium"
+
+        raw_refs = item.get("evidence_refs") if isinstance(item.get("evidence_refs"), list) else []
+        verified_refs = [
+            str(r).strip()
+            for r in raw_refs
+            if _is_ref_grounded(
+                str(r),
+                allowed_docs=allowed_docs,
+                allowed_repos=allowed_repos,
+                repo_paths=repo_paths,
+                repo_suffixes=repo_suffixes,
+            )
+        ]
+        # Strict anti-hallucination gate: never accept an LLM deep gap with zero verified citations.
+        if not verified_refs:
+            dropped_ungrounded += 1
+            continue
+
+        # Deduplicate against existing deterministic or previously added titles.
+        cand_toks = _title_token_set(title)
+        is_dup = False
+        if cand_toks:
+            for prev_toks in existing_title_sets:
+                if not prev_toks:
+                    continue
+                overlap = len(cand_toks & prev_toks) / min(len(cand_toks), len(prev_toks))
+                if overlap >= 0.75:
+                    is_dup = True
+                    break
+        if is_dup:
+            continue
+
+        affected = [
+            str(s).strip()
+            for s in (item.get("affected_sources") if isinstance(item.get("affected_sources"), list) else [])
+            if str(s).strip()
+        ]
+        added.append(
+            GapItem(
+                title=title[:140],
+                gap_type=gap_type,  # type: ignore[arg-type]
+                severity=severity,  # type: ignore[arg-type]
+                missing_piece=missing_piece[:400],
+                affected_sources=affected[:6],
+                evidence_refs=verified_refs[:4],
+                bridge_action=str(item.get("bridge_action") or "").strip()[:260],
+                search_query=str(item.get("search_query") or "").strip()[:120],
+                origin="llm_verified",
+            )
+        )
+        existing_title_sets.append(cand_toks)
+
+    if not added:
+        return base_report, 0, dropped_ungrounded
+
+    sev_rank = {"high": 0, "medium": 1, "low": 2}
+    type_rank = {"contradiction": 0, "implementation": 1, "prerequisite": 2, "coverage": 3}
+    merged_gaps = [*existing_gaps, *added]
+    merged_gaps.sort(key=lambda g: (sev_rank[g.severity], type_rank[g.gap_type], g.title))
+    summary = (
+        f"Compared {len(base_report.compared_sources)} source(s); "
+        f"aligned {len(base_report.concept_matrix)} concept row(s) and flagged "
+        f"{len(merged_gaps)} evidence-backed gap(s) ({len(added)} LLM-verified semantic)."
+    )
+    return base_report.model_copy(update={"gaps": merged_gaps, "summary": summary}), len(added), dropped_ungrounded
 
 
 def _build_zero_token_workbench(
@@ -270,17 +430,18 @@ class M4Workflow:
         async def retrieve_and_align(state: M4AgentState) -> dict[str, Any]:
             run_id = state["run_id"]
             source_hashes = state.get("source_hashes") or []
-            result = await self.hybrid_rag.retrieve(
+            result = await self.hybrid_rag.retrieve_balanced(
                 run_id=run_id,
                 query=state["query"],
                 source_hashes=source_hashes,
-                top_k=8,
+                top_k=10,
+                min_per_doc=2,
             )
             serialized_chunks = [ch.to_dict() for ch in result.chunks]
             await self._emit(
                 run_id,
                 "rag_retrieved",
-                f"Retrieved {len(serialized_chunks)} evidence passages via {result.retrieval_mode}.",
+                f"Retrieved {len(serialized_chunks)} balanced evidence passages via {result.retrieval_mode}.",
                 node_name="retrieve_and_align",
                 payload={
                     "retrieval_mode": result.retrieval_mode,
@@ -290,13 +451,26 @@ class M4Workflow:
                 },
             )
 
+            # Scan representative chunks from EVERY uploaded document so no paper is starved.
+            if hasattr(self.hybrid_rag, "sqlite"):
+                gap_corpus = await asyncio.to_thread(
+                    self.hybrid_rag.sqlite.list_chunks_by_run_grouped,
+                    run_id,
+                    per_doc_limit=12,
+                    max_docs=10,
+                )
+            else:
+                gap_corpus = serialized_chunks
+            if not gap_corpus:
+                gap_corpus = serialized_chunks
+
             blueprints = [
                 RepoBlueprint.model_validate(bp) for bp in (state.get("repo_blueprints_json") or [])
             ]
             gap_report = analyze_gaps(
                 query=state["query"],
                 repo_blueprints=blueprints,
-                chunks=serialized_chunks,
+                chunks=gap_corpus,
             )
             if gap_report.compared_sources:
                 await self._emit(
@@ -440,7 +614,24 @@ class M4Workflow:
                     payload=dict(info),
                 )
 
-            evidence_block = _format_evidence_context(state.get("retrieved_chunks") or [])
+            # Free local second-pass retrieval using planner sub_queries (0 extra LLM calls).
+            retrieved_chunks = list(state.get("retrieved_chunks") or [])
+            sub_queries = [str(q).strip() for q in (state.get("sub_queries") or []) if str(q).strip()]
+            main_q_low = state["query"].strip().lower()
+            extra_queries = [q for q in sub_queries if q.lower() != main_q_low]
+            if extra_queries:
+                expanded = await self.hybrid_rag.retrieve_balanced(
+                    run_id=run_id,
+                    query=state["query"],
+                    queries=extra_queries,
+                    source_hashes=state.get("source_hashes") or [],
+                    top_k=10,
+                    min_per_doc=2,
+                )
+                if expanded.chunks:
+                    retrieved_chunks = [ch.to_dict() for ch in expanded.chunks]
+
+            evidence_block = _format_evidence_context(retrieved_chunks)
             blueprint_summary = (state.get("repo_blueprint_summary") or "").strip()
             gap_md = format_gap_report_markdown(gap_report) if gap_report else ""
             web_results = state.get("web_search_results") or []
@@ -468,14 +659,24 @@ class M4Workflow:
             intent = state.get("intent", "theoretical")
             repo_urls = state.get("repo_urls") or ([state["repo_url"]] if state.get("repo_url") else [])
 
+            deep_gap_hint = (
+                'Also optionally include "deep_gaps": up to 4 semantic/conceptual gaps NOT already listed in '
+                'Deterministic Gap Analysis (subtle contradictions, synonym overlaps, missing math/implementation steps). '
+                'Each item: {"title": "...", "gap_type": "coverage|prerequisite|contradiction|implementation", '
+                '"severity": "high|medium|low", "missing_piece": "...", "affected_sources": ["..."], '
+                '"evidence_refs": ["exact filename · p.X or repo file path"], "bridge_action": "...", "search_query": "..."}. '
+                'Every deep_gap MUST cite at least one exact uploaded document filename or profiled repo file path.'
+            )
             schema_hint = (
                 'Return strictly valid JSON with keys: '
                 '{"markdown_report": "<detailed grounded markdown>", '
-                '"software_plan": {"summary": "...", "target_changes": [{"file_path": "...", "symbols": ["..."], "change_summary": "...", "risk": "..."}], "diff_blueprint": ["..."], "test_specs": ["..."], "risks": ["..."], "blast_radius_files": ["..."]}}'
+                '"software_plan": {"summary": "...", "target_changes": [{"file_path": "...", "symbols": ["..."], "change_summary": "...", "risk": "..."}], "diff_blueprint": ["..."], "test_specs": ["..."], "risks": ["..."], "blast_radius_files": ["..."]}, '
+                '"deep_gaps": [...]}\n' + deep_gap_hint
                 if intent == "software"
                 else 'Return strictly valid JSON with keys: '
                 '{"markdown_report": "<detailed grounded markdown>", '
-                '"literature_report": {"executive_summary": "...", "key_findings": ["..."], "comparison_table": [{"source": "...", "method_or_focus": "...", "key_assumptions": "...", "strengths_or_metrics": "...", "limitations": "..."}], "open_questions": ["..."], "cited_urls": ["..."]}}'
+                '"literature_report": {"executive_summary": "...", "key_findings": ["..."], "comparison_table": [{"source": "...", "method_or_focus": "...", "key_assumptions": "...", "strengths_or_metrics": "...", "limitations": "..."}], "open_questions": ["..."], "cited_urls": ["..."]}, '
+                '"deep_gaps": [...]}\n' + deep_gap_hint
             )
 
             prompt = (
@@ -513,9 +714,30 @@ class M4Workflow:
                     on_fallback=on_fallback,
                 )
                 attempts.extend([a.to_dict() for a in resp.attempts])
-                markdown, software_plan, literature_report = _parse_structured_synthesis(
+                markdown, software_plan, literature_report, raw_deep_gaps = _parse_structured_synthesis(
                     resp.text, intent=intent
                 )
+                blueprints = [
+                    RepoBlueprint.model_validate(bp) for bp in (state.get("repo_blueprints_json") or [])
+                ]
+                updated_gap_report, added_deep, dropped_deep = _merge_verified_deep_gaps(
+                    gap_report,
+                    raw_deep_gaps,
+                    known_doc_names=state.get("known_doc_names") or [],
+                    repo_blueprints=blueprints,
+                )
+                if raw_deep_gaps:
+                    await self._emit(
+                        run_id,
+                        "deep_gaps_merged",
+                        f"Verified {added_deep} LLM semantic gap(s); dropped {dropped_deep} ungrounded proposal(s).",
+                        node_name="synthesize_report",
+                        payload={
+                            "proposed": len(raw_deep_gaps),
+                            "added_verified": added_deep,
+                            "dropped_ungrounded": dropped_deep,
+                        },
+                    )
                 await self._emit(
                     run_id,
                     "llm_completed",
@@ -532,6 +754,10 @@ class M4Workflow:
                     },
                 )
                 return {
+                    "retrieved_chunks": retrieved_chunks,
+                    "gap_report_json": (
+                        updated_gap_report.model_dump(mode="json") if updated_gap_report else None
+                    ),
                     "synthesis_markdown": markdown,
                     "software_plan_json": software_plan.model_dump(mode="json") if software_plan else None,
                     "literature_report_json": literature_report.model_dump(mode="json") if literature_report else None,

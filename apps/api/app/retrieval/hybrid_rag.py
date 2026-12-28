@@ -304,3 +304,144 @@ class HybridRAG:
             fts_hits=0,
             vector_hits=0,
         )
+
+    async def retrieve_balanced(
+        self,
+        *,
+        run_id: str,
+        query: str,
+        queries: Sequence[str] = (),
+        source_hashes: Sequence[str] = (),
+        top_k: int = 10,
+        min_per_doc: int = 2,
+    ) -> RetrievalResult:
+        """Multi-query RRF retrieval that guarantees representation from every indexed document.
+
+        Prevents paper starvation when 3+ documents are uploaded and one document barely
+        matches the phrasing of the user's top-level query.
+        """
+        query_list: list[str] = []
+        seen_q: set[str] = set()
+        for raw_q in (query, *queries):
+            clean = raw_q.strip()
+            low = clean.lower()
+            if clean and low not in seen_q:
+                seen_q.add(low)
+                query_list.append(clean)
+        if not query_list:
+            query_list = [query]
+
+        # Fuse FTS5 & vector rankings across main query + planner sub-queries.
+        merged_fts: dict[str, dict[str, Any]] = {}
+        fts_score: dict[str, float] = defaultdict(float)
+        merged_vec: dict[str, dict[str, Any]] = {}
+        vec_score: dict[str, float] = defaultdict(float)
+        per_query_limit = max(top_k * 2, 12)
+
+        for q in query_list[:4]:
+            q_fts = await asyncio.to_thread(self.sqlite.search_fts, run_id, q, limit=per_query_limit)
+            for rank, item in enumerate(q_fts, start=1):
+                cid = str(item["chunk_id"])
+                fts_score[cid] += 1.0 / (60 + rank)
+                merged_fts.setdefault(cid, item)
+
+            if source_hashes and self.embedder is not None:
+                q_vecs = await self.embedder.embed_texts([q])
+                if q_vecs and len(q_vecs) == 1:
+                    qvec = q_vecs[0]
+                    q_vec_hits: list[dict[str, Any]] = []
+                    for sha in source_hashes:
+                        col_hits = await asyncio.to_thread(
+                            self.chroma.query_doc_collection,
+                            sha256=sha,
+                            query_embedding=qvec,
+                            n_results=per_query_limit,
+                        )
+                        q_vec_hits.extend(col_hits)
+                    q_vec_hits.sort(key=lambda item: float(item.get("distance", 0.0)))
+                    for rank, item in enumerate(q_vec_hits, start=1):
+                        cid = str(item["chunk_id"])
+                        vec_score[cid] += 1.0 / (60 + rank)
+                        merged_vec.setdefault(cid, item)
+
+        ranked_fts = [
+            merged_fts[cid] for cid in sorted(fts_score, key=lambda c: (-fts_score[c], c))
+        ]
+        ranked_vec = [
+            merged_vec[cid] for cid in sorted(vec_score, key=lambda c: (-vec_score[c], c))
+        ]
+
+        pool_k = max(top_k * 3, 24)
+        if ranked_fts and ranked_vec:
+            pool = reciprocal_rank_fusion(ranked_fts, ranked_vec, top_k=pool_k)
+            mode = "hybrid_rrf"
+        elif ranked_fts or ranked_vec:
+            pool = reciprocal_rank_fusion(ranked_fts, ranked_vec, top_k=pool_k)
+            mode = "fts5_only" if ranked_fts else "vector_only"
+        else:
+            pool = []
+            mode = "empty"
+
+        # Guarantee at least `min_per_doc` chunks from every indexed document in the run.
+        grouped_rows = await asyncio.to_thread(
+            self.sqlite.list_chunks_by_run_grouped,
+            run_id,
+            per_doc_limit=max(min_per_doc, 2),
+            max_docs=10,
+        )
+        all_filenames = sorted({str(r["filename"]) for r in grouped_rows})
+
+        selected: list[RetrievedChunk] = []
+        selected_ids: set[str] = set()
+        per_doc_count: dict[str, int] = defaultdict(int)
+
+        # Pass 1: pick top-scoring hits for each document up to `min_per_doc`.
+        if min_per_doc > 0 and all_filenames:
+            for ch in pool:
+                if per_doc_count[ch.filename] < min_per_doc and ch.chunk_id not in selected_ids:
+                    selected.append(ch)
+                    selected_ids.add(ch.chunk_id)
+                    per_doc_count[ch.filename] += 1
+
+            # Backfill any document that had 0 query hits with leading chunks so it's never starved.
+            for row in grouped_rows:
+                fname = str(row["filename"])
+                cid = str(row["chunk_id"])
+                if per_doc_count[fname] < min_per_doc and cid not in selected_ids:
+                    selected.append(
+                        RetrievedChunk(
+                            chunk_id=cid,
+                            source_id=str(row["source_id"]),
+                            filename=fname,
+                            sha256=row.get("sha256"),
+                            page_or_slide=row.get("page_or_slide"),
+                            title=str(row.get("title", fname)),
+                            content=str(row["content"]),
+                            rrf_score=0.0,
+                        )
+                    )
+                    selected_ids.add(cid)
+                    per_doc_count[fname] += 1
+
+        # Pass 2: fill remaining budget with highest overall RRF-scored chunks.
+        effective_cap = max(top_k, len(selected))
+        for ch in pool:
+            if len(selected) >= effective_cap:
+                break
+            if ch.chunk_id not in selected_ids:
+                selected.append(ch)
+                selected_ids.add(ch.chunk_id)
+
+        if not selected:
+            return RetrievalResult(chunks=[], retrieval_mode="empty", fts_hits=0, vector_hits=0)
+
+        if mode == "empty":
+            mode = "leading_fallback"
+
+        selected.sort(key=lambda c: (-c.rrf_score, c.filename, c.chunk_id))
+        return RetrievalResult(
+            chunks=selected,
+            retrieval_mode=mode,
+            fts_hits=len(ranked_fts),
+            vector_hits=len(ranked_vec),
+        )

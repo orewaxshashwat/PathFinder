@@ -52,6 +52,7 @@ class GapItem(BaseModel):
     bridge_action: str = ""
     search_query: str = ""
     bridge_links: list[BridgeLink] = Field(default_factory=list)
+    origin: Literal["deterministic", "llm_verified"] = "deterministic"
 
 
 class BridgeStep(BaseModel):
