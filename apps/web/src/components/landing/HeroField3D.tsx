@@ -35,42 +35,89 @@ function createCardTexture(spec: OrbitalSpec, theme: ThemeMode): THREE.CanvasTex
   canvas.height = h;
   const ctx = canvas.getContext("2d")!;
 
-  const useDarkCard = theme === "dark" ? true : spec.darkVariant;
+  // Light mode keeps dark obsidian cards; Dark mode switches them to luminous frosted white glass
+  const useDarkCard = theme === "dark" ? false : spec.darkVariant;
+  const isDarkWhiteGlass = theme === "dark";
+  const pad = 4;
+  const radius = 42;
   ctx.clearRect(0, 0, w, h);
-  drawRoundedRect(ctx, 4, 4, w - 8, h - 8, 42);
 
-  if (useDarkCard) {
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, theme === "dark" ? "#141418" : "#121216");
-    grad.addColorStop(1, theme === "dark" ? "#050507" : "#08080b");
-    ctx.fillStyle = grad;
-  } else {
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, "#ffffff");
-    grad.addColorStop(1, "#f2f2f5");
-    ctx.fillStyle = grad;
-  }
-  ctx.fill();
+  if (isDarkWhiteGlass) {
+    ctx.save();
+    drawRoundedRect(ctx, pad, pad, w - pad * 2, h - pad * 2, radius);
+    ctx.clip();
 
-  // Subtle accent glow on dark cards in solid-black mode for architectural depth
-  if (useDarkCard) {
-    const rg = ctx.createRadialGradient(w * 0.85, h * 0.15, 8, w * 0.85, h * 0.15, 280);
-    rg.addColorStop(0, `${spec.accent}3a`);
-    rg.addColorStop(1, "rgba(0,0,0,0)");
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, "rgba(252, 253, 255, 0.90)");
+    grad.addColorStop(0.54, "rgba(232, 237, 246, 0.74)");
+    grad.addColorStop(1, "rgba(240, 244, 251, 0.84)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle colored subsystem refraction near the top-right indicator dot
+    const rg = ctx.createRadialGradient(w * 0.85, h * 0.16, 10, w * 0.85, h * 0.16, 280);
+    rg.addColorStop(0, `${spec.accent}2e`);
+    rg.addColorStop(1, "rgba(255,255,255,0)");
     ctx.fillStyle = rg;
-    ctx.fill();
-  }
+    ctx.fillRect(0, 0, w, h);
 
-  ctx.lineWidth = 2.5;
-  ctx.strokeStyle = useDarkCard
-    ? theme === "dark"
-      ? "rgba(255,255,255,0.22)"
-      : "rgba(255,255,255,0.16)"
-    : "rgba(13,13,16,0.14)";
-  ctx.stroke();
+    // Diagonal optical glass reflection streak
+    const streak = ctx.createLinearGradient(0, 0, w * 0.85, h * 0.85);
+    streak.addColorStop(0.16, "rgba(255,255,255,0)");
+    streak.addColorStop(0.34, "rgba(255,255,255,0.52)");
+    streak.addColorStop(0.42, "rgba(255,255,255,0.14)");
+    streak.addColorStop(0.56, "rgba(255,255,255,0)");
+    ctx.fillStyle = streak;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.restore();
+
+    // Inner & outer beveled white glass edges
+    const innerRim = ctx.createLinearGradient(0, 0, w, h);
+    innerRim.addColorStop(0, "rgba(255,255,255,1)");
+    innerRim.addColorStop(0.5, "rgba(255,255,255,0.48)");
+    innerRim.addColorStop(1, "rgba(255,255,255,0.88)");
+    drawRoundedRect(ctx, pad + 2, pad + 2, w - (pad + 2) * 2, h - (pad + 2) * 2, radius - 2);
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = innerRim;
+    ctx.stroke();
+
+    drawRoundedRect(ctx, pad, pad, w - pad * 2, h - pad * 2, radius);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(255,255,255,0.75)";
+    ctx.stroke();
+  } else {
+    drawRoundedRect(ctx, pad, pad, w - pad * 2, h - pad * 2, radius);
+
+    if (useDarkCard) {
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, "#121216");
+      grad.addColorStop(1, "#08080b");
+      ctx.fillStyle = grad;
+    } else {
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, "#ffffff");
+      grad.addColorStop(1, "#f2f2f5");
+      ctx.fillStyle = grad;
+    }
+    ctx.fill();
+
+    // Subtle accent glow on dark cards for architectural depth
+    if (useDarkCard) {
+      const rg = ctx.createRadialGradient(w * 0.85, h * 0.15, 8, w * 0.85, h * 0.15, 280);
+      rg.addColorStop(0, `${spec.accent}3a`);
+      rg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = rg;
+      ctx.fill();
+    }
+
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = useDarkCard ? "rgba(255,255,255,0.16)" : "rgba(13,13,16,0.14)";
+    ctx.stroke();
+  }
 
   // Subtle architectural grid dots
-  ctx.fillStyle = useDarkCard ? "rgba(255,255,255,0.065)" : "rgba(13,13,16,0.055)";
+  ctx.fillStyle = useDarkCard ? "rgba(255,255,255,0.065)" : "rgba(18,19,22,0.06)";
   for (let gx = 48; gx < w - 32; gx += 36) {
     for (let gy = 112; gy < h - 100; gy += 36) {
       ctx.beginPath();
@@ -80,23 +127,29 @@ function createCardTexture(spec: OrbitalSpec, theme: ThemeMode): THREE.CanvasTex
   }
 
   // Badge label
-  ctx.font = "500 22px ui-monospace, SFMono-Regular, Menlo, monospace";
-  ctx.fillStyle = useDarkCard ? "rgba(255,255,255,0.55)" : "rgba(13,13,16,0.48)";
+  ctx.font = "600 22px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.fillStyle = useDarkCard ? "rgba(255,255,255,0.55)" : "rgba(18,19,22,0.62)";
   ctx.fillText(spec.badge, 44, 68);
 
   // Accent dot
-  ctx.fillStyle = useDarkCard ? spec.accent : "#0d0d10";
+  ctx.save();
+  ctx.fillStyle = useDarkCard || isDarkWhiteGlass ? spec.accent : "#0d0d10";
+  if (isDarkWhiteGlass) {
+    ctx.shadowColor = spec.accent;
+    ctx.shadowBlur = 8;
+  }
   ctx.beginPath();
-  ctx.arc(w - 52, 60, 7, 0, Math.PI * 2);
+  ctx.arc(w - 52, 60, 7.5, 0, Math.PI * 2);
   ctx.fill();
+  ctx.restore();
 
   // Hero metric
   ctx.font = "700 84px 'Inter Tight', system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = useDarkCard ? "#ffffff" : "#0d0d10";
+  ctx.fillStyle = useDarkCard ? "#ffffff" : "#141518";
   ctx.fillText(spec.metric, 44, 246);
 
   // Hairline rule
-  ctx.strokeStyle = useDarkCard ? "rgba(255,255,255,0.1)" : "rgba(13,13,16,0.08)";
+  ctx.strokeStyle = useDarkCard ? "rgba(255,255,255,0.1)" : "rgba(18,19,22,0.12)";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(44, h - 98);
@@ -105,10 +158,10 @@ function createCardTexture(spec: OrbitalSpec, theme: ThemeMode): THREE.CanvasTex
 
   // Footer title
   ctx.font = "500 30px 'Inter Tight', system-ui, -apple-system, sans-serif";
-  ctx.fillStyle = useDarkCard ? "rgba(255,255,255,0.78)" : "rgba(13,13,16,0.68)";
+  ctx.fillStyle = useDarkCard ? "rgba(255,255,255,0.78)" : "rgba(18,19,22,0.76)";
   ctx.fillText(spec.title, 44, h - 46);
 
-  ctx.fillStyle = useDarkCard ? "rgba(255,255,255,0.45)" : "rgba(13,13,16,0.38)";
+  ctx.fillStyle = useDarkCard ? "rgba(255,255,255,0.45)" : "rgba(18,19,22,0.52)";
   ctx.fillText("↗", w - 72, h - 46);
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -174,8 +227,12 @@ export default function HeroField3D({ theme }: { theme: ThemeMode }) {
       const mat = createShaderCardMaterial(tex, {
         bend: 0.06,
         wave: prefersReduced ? 0 : 0.75,
-        sheen: theme === "dark" ? 0.2 : 0.12,
-        chroma: prefersReduced ? 0 : 1.15,
+        sheen: theme === "dark" ? 0.1 : 0.12,
+        chroma: prefersReduced ? 0 : theme === "dark" ? 0.65 : 1.15,
+        glass: theme === "dark" ? 1.0 : 0.0,
+        aspect: 640 / 424,
+        cornerRadius: 42 / 424,
+        depthWrite: theme !== "dark",
       });
       geometries.push(geo);
       materials.push(mat);

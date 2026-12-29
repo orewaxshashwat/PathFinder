@@ -70,14 +70,14 @@ export function WorkbenchFanPreview({ theme }: { theme: ThemeMode }) {
   }, []);
 
   const cardBase = isDark
-    ? "border-white/15 bg-[#0b0b0f]/92 text-white shadow-[0_24px_60px_rgba(0,0,0,0.75)]"
+    ? "border-white/14 bg-[#202126]/92 text-white shadow-[0_24px_60px_rgba(0,0,0,0.45)]"
     : "border-black/12 bg-white/95 text-[#0d0d10] shadow-[0_24px_60px_-16px_rgba(0,0,0,0.22)]";
 
   return (
     <section
       ref={wrapRef}
       className={`relative overflow-hidden py-28 sm:py-40 px-6 md:px-14 lg:px-20 border-t transition-colors duration-300 ${
-        isDark ? "bg-black text-white border-white/10" : "bg-[#f4f4f5] text-[#0d0d10] border-black/10"
+        isDark ? "bg-[#18191c] text-white border-white/10" : "bg-[#f4f4f5] text-[#0d0d10] border-black/10"
       }`}
     >
       <div className="mx-auto max-w-6xl text-center mb-16">
@@ -157,7 +157,7 @@ export function WorkbenchFanPreview({ theme }: { theme: ThemeMode }) {
         <div
           data-editor-frame
           className={`relative z-10 overflow-hidden rounded-[28px] border shadow-[0_38px_100px_-28px_rgba(0,0,0,0.45)] ${
-            isDark ? "border-white/15 bg-[#08080c]" : "border-black/12 bg-[#0a0a0e] text-white"
+            isDark ? "border-white/14 bg-[#121316]" : "border-black/12 bg-[#0a0a0e] text-white"
           }`}
         >
           {/* Window chrome */}

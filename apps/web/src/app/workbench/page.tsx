@@ -41,7 +41,7 @@ export default function WorkbenchPreviewPage() {
   return (
     <div
       className={`min-h-screen px-6 md:px-14 lg:px-20 py-10 transition-colors duration-300 ${
-        isDark ? "bg-black text-white" : "bg-[#f4f4f5] text-[#0d0d10]"
+        isDark ? "bg-[#18191c] text-white" : "bg-[#f4f4f5] text-[#0d0d10]"
       }`}
     >
       <div className="mx-auto max-w-5xl">

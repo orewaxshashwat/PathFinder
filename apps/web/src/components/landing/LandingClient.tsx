@@ -185,7 +185,7 @@ export function LandingClient() {
   const activeCard = GALLERY_CARDS[activeCardIdx] ?? GALLERY_CARDS[0];
 
   const heroScrim = isDarkTheme
-    ? "radial-gradient(ellipse 68% 46% at 50% 52%, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.62) 56%, rgba(0,0,0,0) 100%)"
+    ? "radial-gradient(ellipse 62% 44% at 50% 52%, rgba(24,25,28,0.84) 0%, rgba(24,25,28,0.46) 56%, rgba(24,25,28,0) 100%)"
     : "radial-gradient(ellipse 68% 46% at 50% 52%, rgba(244,244,245,0.92) 0%, rgba(244,244,245,0.68) 55%, rgba(244,244,245,0) 100%)";
 
   return (
@@ -193,7 +193,7 @@ export function LandingClient() {
       <div
         id="top"
         className={`relative min-h-screen transition-colors duration-300 ${
-          isDarkTheme ? "bg-black text-white" : "bg-[#f4f4f5] text-[#0d0d10]"
+          isDarkTheme ? "bg-[#18191c] text-white" : "bg-[#f4f4f5] text-[#0d0d10]"
         }`}
       >
         {/* Brief Premotio-inspired preloader */}
@@ -204,7 +204,7 @@ export function LandingClient() {
               initial={{ opacity: 1 }}
               exit={{ opacity: 0, transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] } }}
               className={`fixed inset-0 z-[100] flex flex-col items-center justify-center ${
-                isDarkTheme ? "bg-black text-white" : "bg-[#f4f4f5] text-[#0d0d10]"
+                isDarkTheme ? "bg-[#18191c] text-white" : "bg-[#f4f4f5] text-[#0d0d10]"
               }`}
             >
               <motion.div
@@ -259,10 +259,10 @@ export function LandingClient() {
           <span>50/50 PASS</span>
         </div>
 
-        {/* 1. HERO — Premotio editorial canvas (White OR Solid Black) + GLSL shader cards */}
+        {/* 1. HERO — Premotio editorial canvas (White OR Matte Charcoal) + GLSL shader cards */}
         <section
           className={`relative flex min-h-screen flex-col justify-between overflow-hidden px-6 md:px-14 lg:px-20 pt-32 pb-20 transition-colors duration-300 ${
-            isDarkTheme ? "bg-black editorial-grain-dark" : "bg-[#f4f4f5] editorial-grain-light"
+            isDarkTheme ? "bg-[#18191c] editorial-grain-dark" : "bg-[#f4f4f5] editorial-grain-light"
           }`}
         >
           <HeroField3D theme={theme} />
@@ -384,7 +384,7 @@ export function LandingClient() {
         <section
           id="thesis"
           className={`relative border-t py-28 sm:py-36 px-6 md:px-14 lg:px-20 transition-colors duration-300 ${
-            isDarkTheme ? "bg-black text-white border-white/10" : "bg-[#f4f4f5] text-[#0d0d10] border-black/10"
+            isDarkTheme ? "bg-[#18191c] text-white border-white/10" : "bg-[#f4f4f5] text-[#0d0d10] border-black/10"
           }`}
         >
           <RulerTicks tone={isDarkTheme ? "dark" : "light"} />
@@ -521,7 +521,7 @@ export function LandingClient() {
           id="mosaic"
           ref={mosaicWrapRef}
           className={`relative h-screen w-full overflow-hidden border-t transition-colors duration-300 ${
-            isDarkTheme ? "bg-black text-white border-white/10" : "bg-[#f4f4f5] text-[#0d0d10] border-black/10"
+            isDarkTheme ? "bg-[#18191c] text-white border-white/10" : "bg-[#f4f4f5] text-[#0d0d10] border-black/10"
           }`}
         >
           {/* Ambient refraction orbs + masked architectural grid so WebGL glass cards show depth */}
@@ -593,10 +593,13 @@ export function LandingClient() {
         <section
           id="gallery"
           ref={galleryWrapRef}
-          className="relative h-screen w-full overflow-hidden bg-black text-white"
+          className={`relative h-screen w-full overflow-hidden text-white transition-colors duration-300 ${
+            isDarkTheme ? "bg-[#18191c]" : "bg-black"
+          }`}
         >
           <RulerTicks tone="dark" />
           <GalleryRibbon3D
+            theme={theme}
             progressRef={galleryProgressRef}
             onActiveChange={handleActiveCardChange}
           />
@@ -658,7 +661,9 @@ export function LandingClient() {
         {/* 8. DRAMATIC BLACK FINALE CTA & OVERSIZED WORDMARK (Premotio footer) */}
         <footer
           ref={footerRef}
-          className="relative overflow-hidden bg-black text-white pt-28 pb-16 px-6 md:px-14 lg:px-20 border-t border-white/10"
+          className={`relative overflow-hidden text-white pt-28 pb-16 px-6 md:px-14 lg:px-20 border-t border-white/10 transition-colors duration-300 ${
+            isDarkTheme ? "bg-[#18191c]" : "bg-black"
+          }`}
         >
           <div className="mx-auto max-w-7xl">
             <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-10 pb-24 border-b border-white/10">

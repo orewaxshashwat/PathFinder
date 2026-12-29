@@ -355,7 +355,7 @@ export function CapabilityShowcase({ theme = "light" }: { theme?: ThemeMode }) {
       id="capabilities"
       ref={sectionRef}
       className={`relative lg:h-screen flex flex-col justify-center py-20 lg:pt-[84px] lg:pb-[54px] px-6 md:px-14 lg:px-16 xl:px-20 overflow-hidden transition-colors duration-300 ${
-        isDark ? "bg-black text-white" : "bg-[#f4f4f5] text-[#0d0d10]"
+        isDark ? "bg-[#18191c] text-white" : "bg-[#f4f4f5] text-[#0d0d10]"
       }`}
     >
       <div className="mx-auto max-w-7xl w-full flex flex-col justify-center">
@@ -507,10 +507,10 @@ export function CapabilityShowcase({ theme = "light" }: { theme?: ThemeMode }) {
           {/* Right interactive preview card — instant keyed motion avoids AnimatePresence mode="wait" desync */}
           <div className="lg:col-span-7">
             <div
-              className={`relative overflow-hidden rounded-[24px] bg-[#08080a] text-white p-5 sm:p-6 border flex flex-col justify-between ${
+              className={`relative overflow-hidden rounded-[24px] text-white p-5 sm:p-6 border flex flex-col justify-between ${
                 isDark
-                  ? "border-white/15 shadow-[0_28px_80px_-24px_rgba(255,255,255,0.06)]"
-                  : "border-black/10 shadow-[0_28px_72px_-24px_rgba(0,0,0,0.35)]"
+                  ? "bg-[#121316] border-white/14 shadow-[0_28px_80px_-24px_rgba(0,0,0,0.45)]"
+                  : "bg-[#08080a] border-black/10 shadow-[0_28px_72px_-24px_rgba(0,0,0,0.35)]"
               }`}
             >
               <div

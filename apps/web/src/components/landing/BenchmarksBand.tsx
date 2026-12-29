@@ -72,7 +72,7 @@ export function BenchmarksBand({ theme = "light" }: { theme?: ThemeMode }) {
       ref={ref}
       className={`relative py-28 sm:py-36 px-6 md:px-14 lg:px-20 border-t transition-colors duration-300 ${
         isDark
-          ? "bg-black text-white border-white/10"
+          ? "bg-[#18191c] text-white border-white/10"
           : "bg-[#f4f4f5] text-[#0d0d10] border-black/10"
       }`}
     >

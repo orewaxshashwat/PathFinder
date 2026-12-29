@@ -90,17 +90,20 @@ function createGalleryTexture(card: GalleryCardSpec): THREE.CanvasTexture {
   return tex;
 }
 
+import type { ThemeMode } from "@/context/theme";
+
 interface GalleryRibbon3DProps {
+  theme?: ThemeMode;
   progressRef: React.MutableRefObject<number>;
   onActiveChange?: (index: number) => void;
 }
 
 /**
- * Jesper Landberg-inspired pitch-black WebGL gallery upgraded with GPU GLSL shaders:
+ * Jesper Landberg-inspired dark WebGL gallery upgraded with GPU GLSL shaders:
  * zero CPU vertex loop, velocity-coupled chromatic aberration, cursor sheen,
  * cylindrical arc bend, and tinted glow reflections over a perspective grid floor.
  */
-export default function GalleryRibbon3D({ progressRef, onActiveChange }: GalleryRibbon3DProps) {
+export default function GalleryRibbon3D({ theme = "light", progressRef, onActiveChange }: GalleryRibbon3DProps) {
   const mountRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -122,11 +125,12 @@ export default function GalleryRibbon3D({ progressRef, onActiveChange }: Gallery
     renderer.domElement.style.width = "100%";
     renderer.domElement.style.height = "100%";
     renderer.domElement.style.display = "block";
-    renderer.setClearColor(0x000000, 1);
+    const bgHex = theme === "dark" ? 0x18191c : 0x000000;
+    renderer.setClearColor(bgHex, 1);
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x000000, 0.068);
+    scene.fog = new THREE.FogExp2(bgHex, 0.068);
 
     const camera = new THREE.PerspectiveCamera(46, width / height, 0.1, 80);
     camera.position.set(0, 0.55, 6.2);
@@ -267,7 +271,7 @@ export default function GalleryRibbon3D({ progressRef, onActiveChange }: Gallery
         container.removeChild(renderer.domElement);
       }
     };
-  }, [progressRef, onActiveChange]);
+  }, [theme, progressRef, onActiveChange]);
 
   return <div ref={mountRef} className="absolute inset-0 h-full w-full" aria-hidden="true" />;
 }
