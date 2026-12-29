@@ -1,0 +1,33 @@
+# Git & secrets
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+
+# Frontend (deployed separately on Vercel)
+apps/web
+
+# Local runtime state & caches
+apps/api/data
+apps/api/.pytest_cache
+apps/api/tests
+apps/api/apps
+**/__pycache__
+**/*.pyc
+**/*.pyo
+**/*.db
+**/*.db-wal
+**/*.db-shm
+
+# Rust build artifacts (rebuilt cleanly in rust-builder stage)
+crates/pathfinder_core/target
+
+# Docs, benchmarks & editor clutter
+docs
+evals
+README.md
+LICENSE
+.vscode
+.idea
+*.log
