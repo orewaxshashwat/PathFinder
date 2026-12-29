@@ -32,6 +32,8 @@ apps/web/.next/
 apps/web/out/
 apps/web/.turbo/
 apps/web/coverage/
+apps/web/next-env.d.ts
+*.tsbuildinfo
 
 # Rust (crates/pathfinder_core)
 crates/**/target/
