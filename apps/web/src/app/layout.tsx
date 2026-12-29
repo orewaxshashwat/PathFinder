@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Inter_Tight, JetBrains_Mono } from "next/font/google";
 import type { ReactNode } from "react";
 import { SecretsProvider } from "@/context/secrets";
+import { ThemeProvider } from "@/context/theme";
 import "./globals.css";
 
 const interTight = Inter_Tight({
@@ -26,9 +27,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${interTight.variable} ${jetbrainsMono.variable}`}>
-      <body className="antialiased selection:bg-[#ff4d1c] selection:text-white">
-        <SecretsProvider>{children}</SecretsProvider>
+    <html lang="en" data-theme="light" suppressHydrationWarning className={`${interTight.variable} ${jetbrainsMono.variable}`}>
+      <body className="antialiased selection:bg-[#0d0d10] selection:text-white">
+        <ThemeProvider>
+          <SecretsProvider>{children}</SecretsProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

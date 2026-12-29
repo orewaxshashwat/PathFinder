@@ -1,37 +1,47 @@
 @import "tailwindcss";
 
-:root {
-  /* Swiss Lab Editorial Palette: Warm Bone × Obsidian × Vermilion × Emerald */
-  --surface-light: #f3f1ec;
-  --surface-light-elevated: #faf9f6;
-  --ink-light: #101012;
-  --ink-light-muted: #6e6c66;
-  --border-light: rgba(16, 16, 18, 0.11);
+:root,
+html[data-theme="light"] {
+  --bg: #f4f4f5;
+  --bg-elevated: #ffffff;
+  --bg-subtle: #ebebee;
+  --ink: #0d0d10;
+  --ink-muted: rgba(13, 13, 16, 0.56);
+  --ink-soft: rgba(13, 13, 16, 0.34);
+  --line: rgba(13, 13, 16, 0.1);
+  --glass-bg: rgba(244, 244, 245, 0.72);
+  --glass-border: rgba(13, 13, 16, 0.1);
+  --glass-shadow: 0 10px 36px rgba(0, 0, 0, 0.07);
+}
 
-  --surface-dark: #070709;
-  --surface-dark-elevated: #101014;
-  --ink-dark: #f7f6f2;
-  --ink-dark-muted: #84838a;
-  --border-dark: rgba(247, 246, 242, 0.12);
-
-  --accent-vermilion: #ff4d1c;
-  --accent-emerald: #10b981;
+html[data-theme="dark"] {
+  --bg: #000000;
+  --bg-elevated: #0a0a0d;
+  --bg-subtle: #060608;
+  --ink: #ffffff;
+  --ink-muted: rgba(255, 255, 255, 0.58);
+  --ink-soft: rgba(255, 255, 255, 0.34);
+  --line: rgba(255, 255, 255, 0.12);
+  --glass-bg: rgba(10, 10, 13, 0.72);
+  --glass-border: rgba(255, 255, 255, 0.15);
+  --glass-shadow: 0 12px 42px rgba(0, 0, 0, 0.65);
 }
 
 html {
-  background-color: var(--surface-light);
-  color: var(--ink-light);
+  background-color: var(--bg);
+  color: var(--ink);
   scroll-behavior: auto;
   overflow-x: clip;
+  transition: background-color 0.35s ease, color 0.35s ease;
 }
 
 body {
+  background-color: var(--bg);
+  color: var(--ink);
   font-family: var(--font-inter-tight), "Inter Tight", system-ui, -apple-system, sans-serif;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
-  background-color: var(--surface-light);
-  color: var(--ink-light);
 }
 
 .font-mono-tech {
@@ -42,75 +52,53 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Warm frosted glass pills matching alabaster & obsidian zones */
 .glass-pill-light {
-  background: rgba(243, 241, 236, 0.78);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border: 1px solid rgba(16, 16, 18, 0.1);
-  box-shadow: 0 10px 34px rgba(16, 16, 18, 0.07);
+  background: rgba(244, 244, 245, 0.76);
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  border: 1px solid rgba(13, 13, 16, 0.1);
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.06);
 }
 
 .glass-pill-dark {
-  background: rgba(11, 11, 15, 0.74);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border: 1px solid rgba(247, 246, 242, 0.15);
-  box-shadow: 0 14px 44px rgba(0, 0, 0, 0.6);
+  background: rgba(9, 9, 12, 0.74);
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 12px 42px rgba(0, 0, 0, 0.65);
 }
 
-/* Ultra-subtle warm editorial paper texture */
-.editorial-grain {
-  background-image:
-    radial-gradient(rgba(16, 16, 18, 0.055) 0.55px, transparent 0.55px),
-    radial-gradient(ellipse 60% 45% at 78% 18%, rgba(255, 77, 28, 0.055), transparent 70%);
-  background-size: 5px 5px, 100% 100%;
+.editorial-grain-light {
+  background-image: radial-gradient(rgba(13, 13, 16, 0.065) 0.5px, transparent 0.5px);
+  background-size: 4px 4px;
 }
 
-/* Smooth GPU-composited sliding marquee */
-@keyframes pf-marquee-left {
-  0% {
-    transform: translate3d(0%, 0, 0);
-  }
-  100% {
-    transform: translate3d(-50%, 0, 0);
-  }
+.editorial-grain-dark {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.075) 0.5px, transparent 0.5px);
+  background-size: 4px 4px;
 }
 
-@keyframes pf-marquee-right {
-  0% {
-    transform: translate3d(-50%, 0, 0);
-  }
-  100% {
-    transform: translate3d(0%, 0, 0);
-  }
+/* Smooth animated subtle border shimmer for active cards */
+@keyframes slowFloat {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-6px); }
 }
 
-.animate-marquee-left {
-  animation: pf-marquee-left 30s linear infinite;
+.animate-slow-float {
+  animation: slowFloat 6s ease-in-out infinite;
 }
 
-.animate-marquee-right {
-  animation: pf-marquee-right 34s linear infinite;
-}
-
-.marquee-track:hover {
-  animation-play-state: paused;
+html[data-theme="dark"] ::selection {
+  background-color: #ffffff;
+  color: #000000;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-  }
-  .animate-marquee-left,
-  .animate-marquee-right {
-    animation: none !important;
   }
 }
