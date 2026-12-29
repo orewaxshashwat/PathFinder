@@ -20,11 +20,11 @@ interface OrbitalSpec {
 
 const ORBITAL_CARDS: OrbitalSpec[] = [
   { badge: "LAYER 01", title: "Repo Blueprint", metric: "0 tokens", accent: "#60a5fa", darkVariant: true, pos: [-4.1, 1.55, -2.0], rot: [0.09, 0.38, -0.07], speed: 0.52, phase: 0.2 },
-  { badge: "LAYER 02", title: "Hybrid RRF", metric: "k = 60", accent: "#34d399", darkVariant: false, pos: [4.2, 1.52, -2.1], rot: [0.06, -0.36, 0.06], speed: 0.46, phase: 1.4 },
-  { badge: "LAYER 03", title: "Grounding Audit", metric: "score 0.95", accent: "#a78bfa", darkVariant: false, pos: [-4.25, -1.9, -2.1], rot: [-0.08, 0.32, 0.05], speed: 0.58, phase: 2.3 },
+  { badge: "LAYER 02", title: "Hybrid RRF", metric: "k = 60", accent: "#34d399", darkVariant: true, pos: [4.2, 1.52, -2.1], rot: [0.06, -0.36, 0.06], speed: 0.46, phase: 1.4 },
+  { badge: "LAYER 03", title: "Grounding Audit", metric: "score 0.95", accent: "#a78bfa", darkVariant: true, pos: [-4.25, -2.05, -2.1], rot: [-0.08, 0.32, 0.05], speed: 0.58, phase: 2.3 },
   { badge: "LAYER 04", title: "Knowledge Cache", metric: "30.56x", accent: "#f472b6", darkVariant: true, pos: [4.25, -1.9, -2.2], rot: [-0.07, -0.34, -0.04], speed: 0.48, phase: 3.1 },
   { badge: "RUST CORE", title: "PyO3 v2", metric: "16.2% .rs", accent: "#f59e0b", darkVariant: true, pos: [-0.15, 2.08, -3.5], rot: [0.15, 0.02, -0.02], speed: 0.4, phase: 0.9 },
-  { badge: "VERIFIED", title: "Pytest Suite", metric: "50 / 50", accent: "#38bdf8", darkVariant: false, pos: [0.25, -2.52, -3.2], rot: [-0.12, -0.04, 0.03], speed: 0.44, phase: 4.0 },
+  { badge: "VERIFIED", title: "Pytest Suite", metric: "50 / 50", accent: "#38bdf8", darkVariant: true, pos: [0.25, -2.52, -3.2], rot: [-0.12, -0.04, 0.03], speed: 0.44, phase: 4.0 },
 ];
 
 function createCardTexture(spec: OrbitalSpec, theme: ThemeMode): THREE.CanvasTexture {
