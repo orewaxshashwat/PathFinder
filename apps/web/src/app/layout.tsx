@@ -20,7 +20,7 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "PathFinder 2.0 — Verifiable Research-to-Code Engine",
+  title: "PathFinder",
   description:
     "An AI research and coding workbench that reads real files and papers first, audits every claim, maps learning & Paper↔Repo gaps, and runs a native Rust PyO3 core.",
 };
