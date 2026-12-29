@@ -139,55 +139,113 @@ export function BenchmarksBand({ theme = "light" }: { theme?: ThemeMode }) {
           </div>
         </div>
 
-        <div
-          className={`divide-y border-t border-b ${
-            isDark
-              ? "divide-white/10 border-white/10"
-              : "divide-black/10 border-black/10"
-          }`}
-        >
-          {BENCHMARKS.map((row) => (
+        <div className="relative">
+          {/* Subtle refracted ambient light & architectural grid behind the glass benchmark slab */}
+          <div aria-hidden="true" className="pointer-events-none absolute -inset-x-6 -inset-y-8 overflow-hidden rounded-[44px]">
             <div
-              key={row.workload}
-              className={`grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-6 items-center py-5 transition-colors px-2 -mx-2 rounded-lg ${
-                isDark ? "hover:bg-white/[0.025]" : "hover:bg-white/80"
+              className={`absolute left-[8%] top-[18%] h-56 w-56 rounded-full blur-3xl ${
+                isDark ? "bg-sky-400/18" : "bg-sky-400/22"
               }`}
-            >
-              <div className="md:col-span-4">
-                <div className="text-sm sm:text-[15px] font-medium">{row.workload}</div>
+            />
+            <div
+              className={`absolute left-[44%] bottom-[12%] h-52 w-64 rounded-full blur-3xl ${
+                isDark ? "bg-white/12" : "bg-slate-400/24"
+              }`}
+            />
+            <div
+              className={`absolute right-[8%] top-[28%] h-56 w-56 rounded-full blur-3xl ${
+                isDark ? "bg-emerald-400/16" : "bg-emerald-400/20"
+              }`}
+            />
+            <div
+              className="absolute inset-0 opacity-45"
+              style={{
+                backgroundImage: isDark
+                  ? "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)"
+                  : "linear-gradient(to right, rgba(13,13,16,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(13,13,16,0.07) 1px, transparent 1px)",
+                backgroundSize: "40px 40px",
+                maskImage: "radial-gradient(ellipse 90% 88% at 50% 50%, black 35%, transparent 100%)",
+              }}
+            />
+          </div>
+
+          <div
+            className={`relative z-10 overflow-hidden rounded-3xl p-2.5 sm:p-4 divide-y ${
+              isDark
+                ? "glass-slab-dark divide-white/10"
+                : "glass-slab-light divide-black/[0.08]"
+            }`}
+          >
+            {/* Subtle top-left glass reflection arc */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -top-16 -left-16 h-44 w-44 rounded-full blur-3xl"
+              style={{ background: isDark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.8)" }}
+            />
+            {BENCHMARKS.map((row) => (
+              <div
+                key={row.workload}
+                className={`group relative overflow-hidden grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-6 items-center py-4 sm:py-5 px-3 sm:px-4 rounded-2xl transition-all duration-300 ${
+                  isDark ? "hover:bg-white/[0.055]" : "hover:bg-white/55"
+                }`}
+              >
                 <div
-                  className={`font-mono-tech text-[11px] mt-0.5 ${
-                    isDark ? "text-white/40" : "text-black/45"
-                  }`}
-                >
-                  {row.note}
-                </div>
-              </div>
-              <div className="md:col-span-5">
-                <div
-                  className={`h-2 w-full rounded-full overflow-hidden ${
-                    isDark ? "bg-white/10" : "bg-black/10"
-                  }`}
-                >
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-out"
+                  style={{
+                    background: isDark
+                      ? "linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.09) 50%, transparent 70%)"
+                      : "linear-gradient(115deg, transparent 30%, rgba(255,255,255,0.68) 50%, transparent 70%)",
+                  }}
+                />
+                <div className="relative z-10 md:col-span-4">
                   <div
-                    data-bench-bar
-                    className={`h-full rounded-full will-change-transform ${
-                      isDark ? "bg-white" : "bg-[#0d0d10]"
+                    className={`text-sm sm:text-[15px] font-medium ${
+                      isDark ? "text-white" : "text-[#0d0d10]/90 [text-shadow:0_1px_0_rgba(255,255,255,0.85)]"
                     }`}
-                    style={{ width: `${row.barPct}%`, transform: "scaleX(0)" }}
-                  />
+                  >
+                    {row.workload}
+                  </div>
+                  <div
+                    className={`font-mono-tech text-[11px] mt-0.5 ${
+                      isDark ? "text-white/48" : "text-black/50 [text-shadow:0_1px_0_rgba(255,255,255,0.65)]"
+                    }`}
+                  >
+                    {row.note}
+                  </div>
+                </div>
+                <div className="relative z-10 md:col-span-5">
+                  <div
+                    className={`h-2 w-full rounded-full overflow-hidden ${
+                      isDark
+                        ? "bg-white/10 shadow-[inset_0_1px_2px_rgba(0,0,0,0.6)]"
+                        : "bg-black/[0.08] shadow-[inset_0_1px_2px_rgba(13,13,16,0.12)]"
+                    }`}
+                  >
+                    <div
+                      data-bench-bar
+                      className={`h-full rounded-full will-change-transform ${
+                        isDark ? "bg-white" : "bg-[#0d0d10]"
+                      }`}
+                      style={{ width: `${row.barPct}%`, transform: "scaleX(0)" }}
+                    />
+                  </div>
+                </div>
+                <div className="relative z-10 md:col-span-3 flex items-center justify-between md:justify-end gap-5 font-mono-tech text-xs tabular-nums">
+                  <span className={isDark ? "text-white/48" : "text-black/50"}>
+                    {row.pythonMs} → {row.rustMs} ms
+                  </span>
+                  <span
+                    className={`text-sm font-semibold min-w-[58px] text-right ${
+                      isDark ? "text-white" : "text-[#0d0d10] [text-shadow:0_1px_0_rgba(255,255,255,0.85)]"
+                    }`}
+                  >
+                    {row.speedup}
+                  </span>
                 </div>
               </div>
-              <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-5 font-mono-tech text-xs tabular-nums">
-                <span className={isDark ? "text-white/40" : "text-black/45"}>
-                  {row.pythonMs} → {row.rustMs} ms
-                </span>
-                <span className="text-sm font-semibold min-w-[58px] text-right">
-                  {row.speedup}
-                </span>
-              </div>
-            </div>
-          ))}
+            ))}
+          </div>
         </div>
       </div>
     </section>

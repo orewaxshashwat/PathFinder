@@ -397,57 +397,111 @@ export function CapabilityShowcase({ theme = "light" }: { theme?: ThemeMode }) {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-9 items-center">
-          {/* Stacked vertical category list (Premotio signature) */}
-          <div className="lg:col-span-5 flex flex-col" role="tablist" aria-label="PathFinder capabilities">
-            {CAPABILITIES.map((item, idx) => {
-              const isActive = idx === activeIdx;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onFocus={() => setActiveIdx(idx)}
-                  onClick={() => handleSelect(idx)}
-                  className={`group relative flex items-center justify-between gap-3 border-b py-3 sm:py-3.5 text-left transition-colors duration-250 cursor-pointer ${
-                    isDark
-                      ? isActive
-                        ? "border-white/30 text-white"
-                        : "border-white/10 text-white/30 hover:text-white/75"
-                      : isActive
-                        ? "border-black/30 text-[#0d0d10]"
-                        : "border-black/10 text-black/30 hover:text-black/75"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="relative flex h-5 w-5 items-center justify-center shrink-0">
-                      {isActive && (
-                        <motion.span
-                          layoutId="cap-active-arrow"
-                          transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                          className="inline-flex items-center justify-center"
-                        >
-                          <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
-                        </motion.span>
-                      )}
-                    </span>
-                    <span className="font-mono-tech text-[11px] tabular-nums opacity-60 shrink-0">
-                      {item.index}
-                    </span>
-                    <span className="text-xl sm:text-2xl xl:text-[28px] font-semibold tracking-[-0.03em] leading-none whitespace-nowrap">
-                      {item.label}
-                    </span>
-                  </div>
-                  <span
-                    className={`hidden xl:inline shrink-0 whitespace-nowrap font-mono-tech text-[10px] uppercase tracking-[0.14em] transition-opacity ${
-                      isActive ? "opacity-60" : "opacity-0 group-hover:opacity-40"
+          {/* Stacked vertical category list inside an optical frosted glass slab */}
+          <div className="relative lg:col-span-5">
+            {/* Soft refracted light + hairline grid behind the glass panel */}
+            <div aria-hidden="true" className="pointer-events-none absolute -inset-5 overflow-hidden rounded-[36px]">
+              <div
+                className={`absolute -left-6 top-[18%] h-40 w-40 rounded-full blur-3xl ${
+                  isDark ? "bg-sky-400/20" : "bg-sky-400/24"
+                }`}
+              />
+              <div
+                className={`absolute right-[6%] bottom-[14%] h-44 w-44 rounded-full blur-3xl ${
+                  isDark ? "bg-emerald-400/18" : "bg-emerald-400/22"
+                }`}
+              />
+              <div
+                className="absolute inset-0 opacity-40"
+                style={{
+                  backgroundImage: isDark
+                    ? "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)"
+                    : "linear-gradient(to right, rgba(13,13,16,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(13,13,16,0.07) 1px, transparent 1px)",
+                  backgroundSize: "32px 32px",
+                  maskImage: "radial-gradient(ellipse 90% 90% at 50% 50%, black 35%, transparent 100%)",
+                }}
+              />
+            </div>
+
+            <div
+              role="tablist"
+              aria-label="PathFinder capabilities"
+              className={`relative z-10 flex flex-col gap-1 rounded-3xl p-2 sm:p-2.5 overflow-hidden ${
+                isDark ? "glass-slab-dark" : "glass-slab-light"
+              }`}
+            >
+              {/* Subtle top-left glass reflection arc */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-12 -left-12 h-32 w-32 rounded-full blur-2xl"
+                style={{ background: isDark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.8)" }}
+              />
+              {CAPABILITIES.map((item, idx) => {
+                const isActive = idx === activeIdx;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onFocus={() => setActiveIdx(idx)}
+                    onClick={() => handleSelect(idx)}
+                    className={`group relative flex items-center justify-between gap-3 rounded-2xl px-3 sm:px-3.5 py-2.5 sm:py-3 text-left transition-colors duration-200 cursor-pointer ${
+                      isDark
+                        ? isActive
+                          ? "text-white"
+                          : "text-white/38 hover:text-white/75"
+                        : isActive
+                          ? "text-[#0d0d10]"
+                          : "text-black/38 hover:text-black/75"
                     }`}
                   >
-                    {item.tag}
-                  </span>
-                </button>
-              );
-            })}
+                    {isActive && (
+                      <motion.span
+                        layoutId="cap-active-glass"
+                        transition={{ type: "spring", stiffness: 360, damping: 32 }}
+                        aria-hidden="true"
+                        className={`absolute inset-0 rounded-2xl border ${
+                          isDark
+                            ? "border-white/20 bg-white/[0.1] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_8px_20px_-8px_rgba(0,0,0,0.6)]"
+                            : "border-white/90 bg-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,1),inset_0_-1px_0_rgba(13,13,16,0.06),0_10px_24px_-12px_rgba(13,13,16,0.22)]"
+                        }`}
+                      />
+                    )}
+                    <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                      <span className="relative flex h-5 w-5 items-center justify-center shrink-0">
+                        {isActive && (
+                          <motion.span
+                            layoutId="cap-active-arrow"
+                            transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                            className="inline-flex items-center justify-center"
+                          >
+                            <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+                          </motion.span>
+                        )}
+                      </span>
+                      <span className="font-mono-tech text-[11px] tabular-nums opacity-65 shrink-0">
+                        {item.index}
+                      </span>
+                      <span
+                        className={`text-xl sm:text-2xl xl:text-[27px] font-semibold tracking-[-0.03em] leading-none whitespace-nowrap ${
+                          isDark ? "" : "[text-shadow:0_1px_0_rgba(255,255,255,0.85)]"
+                        }`}
+                      >
+                        {item.label}
+                      </span>
+                    </div>
+                    <span
+                      className={`relative z-10 hidden xl:inline shrink-0 whitespace-nowrap font-mono-tech text-[10px] uppercase tracking-[0.14em] transition-opacity ${
+                        isActive ? "opacity-65" : "opacity-0 group-hover:opacity-45"
+                      }`}
+                    >
+                      {item.tag}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* Right interactive preview card — instant keyed motion avoids AnimatePresence mode="wait" desync */}
