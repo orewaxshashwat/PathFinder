@@ -91,7 +91,7 @@ export function MagneticWrap({
   );
 }
 
-/** Animated White ↔ Solid Black theme switch pill embedded in the frosted navbar. */
+/** Animated Light ↔ Matte Charcoal Dark theme switch pill embedded in the frosted navbar. */
 export function ThemeToggleButton({ surfaceDark }: { surfaceDark: boolean }) {
   const { theme, toggleTheme } = useTheme();
   const isDarkTheme = theme === "dark";
@@ -100,8 +100,8 @@ export function ThemeToggleButton({ surfaceDark }: { surfaceDark: boolean }) {
     <button
       type="button"
       onClick={toggleTheme}
-      aria-label={isDarkTheme ? "Switch to white theme" : "Switch to solid black theme"}
-      title={isDarkTheme ? "Switch to White Theme" : "Switch to Solid Black Theme"}
+      aria-label={isDarkTheme ? "Switch to light theme" : "Switch to dark theme"}
+      title={isDarkTheme ? "Switch to Light Theme" : "Switch to Dark Theme"}
       className={`relative inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-[11px] font-mono-tech uppercase tracking-[0.14em] transition-colors duration-200 cursor-pointer ${
         surfaceDark
           ? "border-white/15 bg-white/[0.06] text-white/80 hover:bg-white/[0.14] hover:text-white"
@@ -135,7 +135,7 @@ export function ThemeToggleButton({ surfaceDark }: { surfaceDark: boolean }) {
           )}
         </AnimatePresence>
       </span>
-      <span className="hidden lg:inline">{isDarkTheme ? "White" : "Black"}</span>
+      <span className="hidden lg:inline">{isDarkTheme ? "Light" : "Dark"}</span>
     </button>
   );
 }
