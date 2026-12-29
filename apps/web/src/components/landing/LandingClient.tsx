@@ -420,40 +420,95 @@ export function LandingClient() {
               ]}
             />
 
-            <div
-              className={`mt-20 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-px rounded-3xl overflow-hidden border ${
-                isDarkTheme ? "bg-white/12 border-white/12" : "bg-black/10 border-black/10"
-              }`}
-            >
-              {SHIELD_LAYERS.map((layer) => (
+            <div className="relative mt-20">
+              {/* Subtle refracted light & architectural grid behind the glass panes so blur visibly reads as glass */}
+              <div aria-hidden="true" className="pointer-events-none absolute -inset-x-6 -inset-y-8 overflow-hidden rounded-[40px]">
                 <div
-                  key={layer.num}
-                  className={`p-6 sm:p-7 transition-colors duration-300 flex flex-col justify-between min-h-[210px] ${
-                    isDarkTheme
-                      ? "bg-[#050507] hover:bg-[#0e0e13]"
-                      : "bg-[#f4f4f5] hover:bg-white"
+                  className={`absolute left-[6%] top-1/2 -translate-y-1/2 h-52 w-52 rounded-full blur-3xl ${
+                    isDarkTheme ? "bg-sky-400/20" : "bg-sky-400/25"
                   }`}
-                >
+                />
+                <div
+                  className={`absolute left-[38%] top-[18%] h-48 w-60 rounded-full blur-3xl ${
+                    isDarkTheme ? "bg-white/14" : "bg-slate-400/28"
+                  }`}
+                />
+                <div
+                  className={`absolute right-[8%] bottom-[12%] h-52 w-56 rounded-full blur-3xl ${
+                    isDarkTheme ? "bg-emerald-400/18" : "bg-emerald-400/22"
+                  }`}
+                />
+                <div
+                  className="absolute inset-0 opacity-45"
+                  style={{
+                    backgroundImage: isDarkTheme
+                      ? "linear-gradient(to right, rgba(255,255,255,0.08) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.08) 1px, transparent 1px)"
+                      : "linear-gradient(to right, rgba(13,13,16,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(13,13,16,0.07) 1px, transparent 1px)",
+                    backgroundSize: "36px 36px",
+                    maskImage: "radial-gradient(ellipse 88% 85% at 50% 50%, black 35%, transparent 100%)",
+                  }}
+                />
+              </div>
+
+              <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+                {SHIELD_LAYERS.map((layer) => (
                   <div
-                    className={`flex items-center justify-between font-mono-tech text-[11px] ${
-                      isDarkTheme ? "text-white/45" : "text-black/45"
+                    key={layer.num}
+                    className={`group relative overflow-hidden rounded-3xl p-6 sm:p-7 transition-all duration-300 hover:-translate-y-1 flex flex-col justify-between min-h-[225px] ${
+                      isDarkTheme ? "glass-slab-dark" : "glass-slab-light"
                     }`}
                   >
-                    <span>LAYER {layer.num}</span>
-                    <ShieldCheck className="h-3.5 w-3.5 opacity-70" />
-                  </div>
-                  <div className="mt-8">
-                    <h3 className="text-lg font-semibold tracking-[-0.02em]">{layer.title}</h3>
-                    <p
-                      className={`mt-2 text-[13px] leading-relaxed ${
-                        isDarkTheme ? "text-white/55" : "text-black/55"
+                    {/* Diagonal optical specular sheen sweeping across the pane on hover */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 -translate-x-full group-hover:translate-x-full transition-transform duration-1000 ease-out"
+                      style={{
+                        background: isDarkTheme
+                          ? "linear-gradient(115deg, transparent 25%, rgba(255,255,255,0.12) 50%, transparent 75%)"
+                          : "linear-gradient(115deg, transparent 25%, rgba(255,255,255,0.72) 50%, transparent 75%)",
+                      }}
+                    />
+
+                    {/* Subtle top-left glass reflection arc */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute -top-10 -left-10 h-28 w-28 rounded-full blur-2xl"
+                      style={{
+                        background: isDarkTheme ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.75)",
+                      }}
+                    />
+
+                    <div
+                      className={`relative z-10 flex items-center justify-between font-mono-tech text-[11px] ${
+                        isDarkTheme ? "text-white/55" : "text-black/50"
                       }`}
                     >
-                      {layer.body}
-                    </p>
+                      <span>LAYER {layer.num}</span>
+                      <ShieldCheck className="h-3.5 w-3.5 opacity-75" />
+                    </div>
+                    <div className="relative z-10 mt-8">
+                      <h3
+                        className={`text-lg font-semibold tracking-[-0.02em] ${
+                          isDarkTheme
+                            ? "text-white"
+                            : "text-[#0d0d10]/90 [text-shadow:0_1px_0_rgba(255,255,255,0.85)]"
+                        }`}
+                      >
+                        {layer.title}
+                      </h3>
+                      <p
+                        className={`mt-2 text-[13px] leading-relaxed ${
+                          isDarkTheme
+                            ? "text-white/62"
+                            : "text-black/62 [text-shadow:0_1px_0_rgba(255,255,255,0.65)]"
+                        }`}
+                      >
+                        {layer.body}
+                      </p>
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           </div>
         </section>
