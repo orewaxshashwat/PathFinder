@@ -3,6 +3,8 @@
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useEffect, useRef } from "react";
+import type { ThemeMode } from "@/context/theme";
+import { RulerTicks } from "./RulerTicks";
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -26,9 +28,10 @@ const BENCHMARKS: BenchmarkRow[] = [
   { workload: "Blast-Radius (cold 1.5k, d=8)", pythonMs: "0.036", rustMs: "0.033", speedup: "1.09x", barPct: 21, note: "Lazy borrowed PyDict BFS" },
 ];
 
-/** Pitch-black architectural benchmark band with scroll-driven bar reveals. */
-export function BenchmarksBand() {
+/** Dual-theme architectural benchmark band matching the upper page palette in light mode. */
+export function BenchmarksBand({ theme = "light" }: { theme?: ThemeMode }) {
   const ref = useRef<HTMLElement>(null);
+  const isDark = theme === "dark";
 
   useEffect(() => {
     const el = ref.current;
@@ -67,56 +70,119 @@ export function BenchmarksBand() {
     <section
       id="benchmarks"
       ref={ref}
-      className="relative bg-black text-white py-28 sm:py-36 px-6 md:px-14 lg:px-20 border-t border-white/10"
+      className={`relative py-28 sm:py-36 px-6 md:px-14 lg:px-20 border-t transition-colors duration-300 ${
+        isDark
+          ? "bg-black text-white border-white/10"
+          : "bg-[#f4f4f5] text-[#0d0d10] border-black/10"
+      }`}
     >
+      <RulerTicks tone={isDark ? "dark" : "light"} />
       <div className="mx-auto max-w-7xl">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 mb-16">
           <div className="lg:col-span-7">
-            <p className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-white/45 mb-3">
+            <p
+              className={`font-mono-tech text-[11px] uppercase tracking-[0.22em] mb-3 ${
+                isDark ? "text-white/45" : "text-black/45"
+              }`}
+            >
               Verified Native Benchmarks · rust-pyo3-v2
             </p>
             <h2 className="text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-[-0.035em] leading-[0.98]">
               8 out of 8 faster
               <br />
-              <span className="text-white/40">than pure Python.</span>
+              <span className={isDark ? "text-white/40" : "text-black/35"}>
+                than pure Python.
+              </span>
             </h2>
           </div>
           <div className="lg:col-span-5 flex flex-col justify-end gap-4">
-            <p className="text-sm sm:text-[15px] leading-relaxed text-white/55">
-              Measured apples-to-apples via <code className="font-mono-tech text-white/80">evals/benchmark_rust_vs_python.py</code> on CPython 3.14. Zero JSON serialization on hot paths — automatic Python fallback if unbuilt.
+            <p
+              className={`text-sm sm:text-[15px] leading-relaxed ${
+                isDark ? "text-white/55" : "text-black/60"
+              }`}
+            >
+              Measured apples-to-apples via{" "}
+              <code className={`font-mono-tech ${isDark ? "text-white/80" : "text-black/85"}`}>
+                evals/benchmark_rust_vs_python.py
+              </code>{" "}
+              on CPython 3.14. Zero JSON serialization on hot paths — automatic Python fallback if unbuilt.
             </p>
-            <div className="flex flex-wrap gap-3 font-mono-tech text-[11px] text-white/70">
-              <span className="rounded-full border border-white/15 px-3 py-1">83.8% Python</span>
-              <span className="rounded-full border border-white/15 px-3 py-1">16.2% Rust</span>
-              <span className="rounded-full border border-emerald-400/30 bg-emerald-500/10 px-3 py-1 text-emerald-300">
+            <div
+              className={`flex flex-wrap gap-3 font-mono-tech text-[11px] ${
+                isDark ? "text-white/70" : "text-black/70"
+              }`}
+            >
+              <span
+                className={`rounded-full border px-3 py-1 ${
+                  isDark ? "border-white/15" : "border-black/15 bg-white/70"
+                }`}
+              >
+                83.8% Python
+              </span>
+              <span
+                className={`rounded-full border px-3 py-1 ${
+                  isDark ? "border-white/15" : "border-black/15 bg-white/70"
+                }`}
+              >
+                16.2% Rust
+              </span>
+              <span
+                className={`rounded-full border px-3 py-1 ${
+                  isDark
+                    ? "border-emerald-400/30 bg-emerald-500/10 text-emerald-300"
+                    : "border-emerald-600/25 bg-emerald-500/10 text-emerald-800"
+                }`}
+              >
                 50/50 pytest · 6/6 cargo
               </span>
             </div>
           </div>
         </div>
 
-        <div className="divide-y divide-white/10 border-t border-b border-white/10">
+        <div
+          className={`divide-y border-t border-b ${
+            isDark
+              ? "divide-white/10 border-white/10"
+              : "divide-black/10 border-black/10"
+          }`}
+        >
           {BENCHMARKS.map((row) => (
             <div
               key={row.workload}
-              className="grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-6 items-center py-5 hover:bg-white/[0.025] transition-colors px-2 -mx-2 rounded-lg"
+              className={`grid grid-cols-1 md:grid-cols-12 gap-3 md:gap-6 items-center py-5 transition-colors px-2 -mx-2 rounded-lg ${
+                isDark ? "hover:bg-white/[0.025]" : "hover:bg-white/80"
+              }`}
             >
               <div className="md:col-span-4">
-                <div className="text-sm sm:text-[15px] font-medium text-white">{row.workload}</div>
-                <div className="font-mono-tech text-[11px] text-white/40 mt-0.5">{row.note}</div>
+                <div className="text-sm sm:text-[15px] font-medium">{row.workload}</div>
+                <div
+                  className={`font-mono-tech text-[11px] mt-0.5 ${
+                    isDark ? "text-white/40" : "text-black/45"
+                  }`}
+                >
+                  {row.note}
+                </div>
               </div>
               <div className="md:col-span-5">
-                <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className={`h-2 w-full rounded-full overflow-hidden ${
+                    isDark ? "bg-white/10" : "bg-black/10"
+                  }`}
+                >
                   <div
                     data-bench-bar
-                    className="h-full rounded-full bg-white will-change-transform"
+                    className={`h-full rounded-full will-change-transform ${
+                      isDark ? "bg-white" : "bg-[#0d0d10]"
+                    }`}
                     style={{ width: `${row.barPct}%`, transform: "scaleX(0)" }}
                   />
                 </div>
               </div>
               <div className="md:col-span-3 flex items-center justify-between md:justify-end gap-5 font-mono-tech text-xs tabular-nums">
-                <span className="text-white/40">{row.pythonMs} → {row.rustMs} ms</span>
-                <span className="text-sm font-semibold text-white min-w-[58px] text-right">
+                <span className={isDark ? "text-white/40" : "text-black/45"}>
+                  {row.pythonMs} → {row.rustMs} ms
+                </span>
+                <span className="text-sm font-semibold min-w-[58px] text-right">
                   {row.speedup}
                 </span>
               </div>

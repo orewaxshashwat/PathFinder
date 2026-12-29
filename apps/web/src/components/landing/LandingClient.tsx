@@ -46,9 +46,9 @@ export function LandingClient() {
   const mosaicProgressRef = useRef<number>(0);
   const galleryWrapRef = useRef<HTMLDivElement>(null);
   const galleryProgressRef = useRef<number>(0);
-  const darkSentinelRef = useRef<HTMLDivElement>(null);
+  const footerRef = useRef<HTMLElement>(null);
 
-  // In Solid Black theme, the entire site is pitch black; in White theme, it inverts at #gallery.
+  // In Solid Black theme, the entire site is pitch black; in White theme, only #gallery & <footer> invert.
   const surfaceDark = isDarkTheme || enteredDarkZone;
 
   // Brief crisp editorial preloader (Premotio nod) — skipped under reduced motion.
@@ -97,18 +97,30 @@ export function LandingClient() {
     return () => observers.forEach((o) => o.disconnect());
   }, []);
 
-  // Track dark zone entry to auto-invert the floating glass pill & corner micro-HUD in White mode.
+  // Track dark bands (#gallery and <footer>) directly from live viewport bounds so pinned
+  // GSAP spacers never desync the floating pill nav or corner micro-HUDs in White mode.
   useEffect(() => {
-    const el = darkSentinelRef.current;
-    if (!el) return;
-    const trigger = ScrollTrigger.create({
-      trigger: el,
-      start: "top 52%",
-      end: "bottom top",
-      onEnter: () => setEnteredDarkZone(true),
-      onLeaveBack: () => setEnteredDarkZone(false),
-    });
-    return () => trigger.kill();
+    let rafId = 0;
+    const checkDarkBounds = () => {
+      rafId = 0;
+      const probeY = 64; // Matches floating nav height so transition aligns with top edge.
+      const galleryRect = galleryWrapRef.current?.getBoundingClientRect();
+      const footerRect = footerRef.current?.getBoundingClientRect();
+      const overGallery = Boolean(galleryRect && galleryRect.top <= probeY && galleryRect.bottom > probeY);
+      const overFooter = Boolean(footerRect && footerRect.top <= probeY && footerRect.bottom > probeY);
+      setEnteredDarkZone(overGallery || overFooter);
+    };
+    const onScrollOrResize = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(checkDarkBounds);
+    };
+    checkDarkBounds();
+    window.addEventListener("scroll", onScrollOrResize, { passive: true });
+    window.addEventListener("resize", onScrollOrResize);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener("scroll", onScrollOrResize);
+      window.removeEventListener("resize", onScrollOrResize);
+    };
   }, []);
 
   // Pin Premotio 3D diagonal mosaic band so scrolling unfolds the 12 shader cards through space.
@@ -493,170 +505,170 @@ export function LandingClient() {
         {/* 5. WORKBENCH MOCKUP FRAMED BEHIND FANNED CARDS (Premotio editor showcase) */}
         <WorkbenchFanPreview theme={theme} />
 
-        {/* === INVERSION BOUNDARY (White flips to solid black; Dark stays solid black) === */}
-        <div ref={darkSentinelRef} className="bg-black text-white">
-          {/* 6. PINNED 3D GALLERY RIBBON (Jesper Landberg vibe — GPU GLSL shader edition) */}
-          <section
-            id="gallery"
-            ref={galleryWrapRef}
-            className="relative h-screen w-full overflow-hidden bg-black text-white"
-          >
-            <RulerTicks tone="dark" />
-            <GalleryRibbon3D
-              progressRef={galleryProgressRef}
-              onActiveChange={handleActiveCardChange}
-            />
+        {/* 6. PINNED 3D GALLERY RIBBON (Jesper Landberg pitch-black gallery) */}
+        <section
+          id="gallery"
+          ref={galleryWrapRef}
+          className="relative h-screen w-full overflow-hidden bg-black text-white"
+        >
+          <RulerTicks tone="dark" />
+          <GalleryRibbon3D
+            progressRef={galleryProgressRef}
+            onActiveChange={handleActiveCardChange}
+          />
 
-            <div className="pointer-events-none absolute top-24 inset-x-0 z-20 flex items-end justify-between px-6 md:px-14 lg:px-20">
-              <div>
-                <p className="font-mono-tech text-[10px] uppercase tracking-[0.24em] text-white/45">
-                  Interactive Architecture Gallery
+          <div className="pointer-events-none absolute top-24 inset-x-0 z-20 flex items-end justify-between px-6 md:px-14 lg:px-20">
+            <div>
+              <p className="font-mono-tech text-[10px] uppercase tracking-[0.24em] text-white/45">
+                Interactive Architecture Gallery
+              </p>
+              <p className="mt-1 text-lg sm:text-xl font-medium tracking-[-0.02em] text-white">
+                Scroll to glide through the 6 core subsystems
+              </p>
+            </div>
+            <div className="hidden sm:block text-right font-mono-tech text-xs text-white/55 tabular-nums">
+              <span className="text-white">{activeCard.index}</span> / 06 — {activeCard.title}
+            </div>
+          </div>
+
+          <div className="absolute bottom-14 sm:bottom-16 inset-x-0 z-20 flex items-center justify-center gap-4 px-6">
+            <button
+              type="button"
+              aria-label="Previous subsystem"
+              onClick={() => jumpToCard(activeCardIdx - 1)}
+              disabled={activeCardIdx === 0}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/55 backdrop-blur-md text-white transition hover:border-white/60 disabled:opacity-30 cursor-pointer"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+
+            <div className="flex items-center gap-2 rounded-full border border-white/15 bg-black/55 backdrop-blur-md px-3.5 py-2">
+              {GALLERY_CARDS.map((card, i) => (
+                <button
+                  key={card.id}
+                  type="button"
+                  aria-label={`Jump to ${card.title}`}
+                  onClick={() => jumpToCard(i)}
+                  className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
+                    i === activeCardIdx ? "w-7 bg-white" : "w-1.5 bg-white/30 hover:bg-white/60"
+                  }`}
+                />
+              ))}
+            </div>
+
+            <button
+              type="button"
+              aria-label="Next subsystem"
+              onClick={() => jumpToCard(activeCardIdx + 1)}
+              disabled={activeCardIdx === GALLERY_CARDS.length - 1}
+              className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/55 backdrop-blur-md text-white transition hover:border-white/60 disabled:opacity-30 cursor-pointer"
+            >
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
+        </section>
+
+        {/* 7. RUST PYO3 V2 BENCHMARKS (follows active White / Solid Black theme) */}
+        <BenchmarksBand theme={theme} />
+
+        {/* 8. DRAMATIC BLACK FINALE CTA & OVERSIZED WORDMARK (Premotio footer) */}
+        <footer
+          ref={footerRef}
+          className="relative overflow-hidden bg-black text-white pt-28 pb-16 px-6 md:px-14 lg:px-20 border-t border-white/10"
+        >
+          <div className="mx-auto max-w-7xl">
+            <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-10 pb-24 border-b border-white/10">
+              <div className="max-w-3xl">
+                <p className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-white/45 mb-5">
+                  Ready for Milestone 6
                 </p>
-                <p className="mt-1 text-lg sm:text-xl font-medium tracking-[-0.02em] text-white">
-                  Scroll to glide through the 6 core subsystems
-                </p>
+                <ScrubHeadline
+                  tone="dark"
+                  className="text-[clamp(2.8rem,6.6vw,6.2rem)] font-semibold tracking-[-0.045em] leading-[0.94] text-white"
+                  words={["Put", "your", "repo", "in.", "See", "what's", "real."]}
+                />
               </div>
-              <div className="hidden sm:block text-right font-mono-tech text-xs text-white/55 tabular-nums">
-                <span className="text-white">{activeCard.index}</span> / 06 — {activeCard.title}
+              <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+                <MagneticWrap strength={0.22}>
+                  <Link
+                    href="/workbench"
+                    className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 text-sm font-medium text-black transition-colors hover:bg-white/90"
+                  >
+                    <span>Open Workbench</span>
+                    <ArrowUpRight className="h-4 w-4" />
+                  </Link>
+                </MagneticWrap>
+                <MagneticWrap strength={0.16}>
+                  <a
+                    href="https://github.com/orewaxshashwat/PathFinder"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center justify-center gap-2 rounded-full border border-white/20 px-6 py-3.5 text-sm font-medium text-white transition-colors hover:border-white/50"
+                  >
+                    <span>GitHub Repo</span>
+                    <ArrowUpRight className="h-4 w-4" />
+                  </a>
+                </MagneticWrap>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-8 py-14 text-sm">
+              <div className="space-y-3">
+                <div className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-white/40">
+                  Engine
+                </div>
+                <ul className="space-y-2 text-white/65">
+                  <li>Python 3.14 · FastAPI</li>
+                  <li>Bounded LangGraph</li>
+                  <li>SQLite WAL + FTS5</li>
+                  <li>ChromaDB (SHA-256)</li>
+                </ul>
+              </div>
+              <div className="space-y-3">
+                <div className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-white/40">
+                  Native Core
+                </div>
+                <ul className="space-y-2 text-white/65">
+                  <li>Rust PyO3 v2 (16.2%)</li>
+                  <li>rayon · petgraph · sha2</li>
+                  <li>Lazy PyDict FFI</li>
+                  <li>6/6 cargo unit tests</li>
+                </ul>
+              </div>
+              <div className="space-y-3">
+                <div className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-white/40">
+                  Security
+                </div>
+                <ul className="space-y-2 text-white/65">
+                  <li>RAM-only BYOK &amp; PAT</li>
+                  <li>Private cache bypass</li>
+                  <li>SSRF HTTPS + DNS guard</li>
+                  <li>20 MB signature upload</li>
+                </ul>
+              </div>
+              <div className="space-y-3">
+                <div className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-white/40">
+                  Verification
+                </div>
+                <ul className="space-y-2 text-white/65">
+                  <li>50/50 pytest passing</li>
+                  <li>8/8 Rust benchmarks</li>
+                  <li>evals/run_evals.py PASS</li>
+                  <li>Contract v2.0.0-m4+m5.5</li>
+                </ul>
               </div>
             </div>
 
-            <div className="absolute bottom-14 sm:bottom-16 inset-x-0 z-20 flex items-center justify-center gap-4 px-6">
-              <button
-                type="button"
-                aria-label="Previous subsystem"
-                onClick={() => jumpToCard(activeCardIdx - 1)}
-                disabled={activeCardIdx === 0}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/55 backdrop-blur-md text-white transition hover:border-white/60 disabled:opacity-30 cursor-pointer"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
-
-              <div className="flex items-center gap-2 rounded-full border border-white/15 bg-black/55 backdrop-blur-md px-3.5 py-2">
-                {GALLERY_CARDS.map((card, i) => (
-                  <button
-                    key={card.id}
-                    type="button"
-                    aria-label={`Jump to ${card.title}`}
-                    onClick={() => jumpToCard(i)}
-                    className={`h-1.5 rounded-full transition-all duration-300 cursor-pointer ${
-                      i === activeCardIdx ? "w-7 bg-white" : "w-1.5 bg-white/30 hover:bg-white/60"
-                    }`}
-                  />
-                ))}
+            <div className="select-none pt-6 flex items-end justify-between gap-6 border-t border-white/10">
+              <div className="text-[clamp(3.6rem,14.5vw,13.5rem)] font-bold tracking-[-0.06em] leading-[0.82] text-white">
+                pathfinder
               </div>
-
-              <button
-                type="button"
-                aria-label="Next subsystem"
-                onClick={() => jumpToCard(activeCardIdx + 1)}
-                disabled={activeCardIdx === GALLERY_CARDS.length - 1}
-                className="flex h-9 w-9 items-center justify-center rounded-full border border-white/20 bg-black/55 backdrop-blur-md text-white transition hover:border-white/60 disabled:opacity-30 cursor-pointer"
-              >
-                <ArrowRight className="h-4 w-4" />
-              </button>
-            </div>
-          </section>
-
-          {/* 7. RUST PYO3 V2 BENCHMARKS */}
-          <BenchmarksBand />
-
-          {/* 8. DRAMATIC BLACK FINALE CTA & OVERSIZED WORDMARK (Premotio footer) */}
-          <footer className="relative overflow-hidden bg-black text-white pt-28 pb-16 px-6 md:px-14 lg:px-20 border-t border-white/10">
-            <div className="mx-auto max-w-7xl">
-              <div className="flex flex-col lg:flex-row lg:items-end lg:justify-between gap-10 pb-24 border-b border-white/10">
-                <div className="max-w-3xl">
-                  <p className="font-mono-tech text-[11px] uppercase tracking-[0.22em] text-white/45 mb-5">
-                    Ready for Milestone 6
-                  </p>
-                  <ScrubHeadline
-                    tone="dark"
-                    className="text-[clamp(2.8rem,6.6vw,6.2rem)] font-semibold tracking-[-0.045em] leading-[0.94] text-white"
-                    words={["Put", "your", "repo", "in.", "See", "what's", "real."]}
-                  />
-                </div>
-                <div className="flex flex-col sm:flex-row gap-3 shrink-0">
-                  <MagneticWrap strength={0.22}>
-                    <Link
-                      href="/workbench"
-                      className="inline-flex items-center justify-center gap-2 rounded-full bg-white px-7 py-3.5 text-sm font-medium text-black transition-colors hover:bg-white/90"
-                    >
-                      <span>Open Workbench</span>
-                      <ArrowUpRight className="h-4 w-4" />
-                    </Link>
-                  </MagneticWrap>
-                  <MagneticWrap strength={0.16}>
-                    <a
-                      href="https://github.com/orewaxshashwat/PathFinder"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center justify-center gap-2 rounded-full border border-white/20 px-6 py-3.5 text-sm font-medium text-white transition-colors hover:border-white/50"
-                    >
-                      <span>GitHub Repo</span>
-                      <ArrowUpRight className="h-4 w-4" />
-                    </a>
-                  </MagneticWrap>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-8 py-14 text-sm">
-                <div className="space-y-3">
-                  <div className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-white/40">
-                    Engine
-                  </div>
-                  <ul className="space-y-2 text-white/65">
-                    <li>Python 3.14 · FastAPI</li>
-                    <li>Bounded LangGraph</li>
-                    <li>SQLite WAL + FTS5</li>
-                    <li>ChromaDB (SHA-256)</li>
-                  </ul>
-                </div>
-                <div className="space-y-3">
-                  <div className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-white/40">
-                    Native Core
-                  </div>
-                  <ul className="space-y-2 text-white/65">
-                    <li>Rust PyO3 v2 (16.2%)</li>
-                    <li>rayon · petgraph · sha2</li>
-                    <li>Lazy PyDict FFI</li>
-                    <li>6/6 cargo unit tests</li>
-                  </ul>
-                </div>
-                <div className="space-y-3">
-                  <div className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-white/40">
-                    Security
-                  </div>
-                  <ul className="space-y-2 text-white/65">
-                    <li>RAM-only BYOK &amp; PAT</li>
-                    <li>Private cache bypass</li>
-                    <li>SSRF HTTPS + DNS guard</li>
-                    <li>20 MB signature upload</li>
-                  </ul>
-                </div>
-                <div className="space-y-3">
-                  <div className="font-mono-tech text-[10px] uppercase tracking-[0.2em] text-white/40">
-                    Verification
-                  </div>
-                  <ul className="space-y-2 text-white/65">
-                    <li>50/50 pytest passing</li>
-                    <li>8/8 Rust benchmarks</li>
-                    <li>evals/run_evals.py PASS</li>
-                    <li>Contract v2.0.0-m4+m5.5</li>
-                  </ul>
-                </div>
-              </div>
-
-              <div className="select-none pt-6 flex items-end justify-between gap-6 border-t border-white/10">
-                <div className="text-[clamp(3.6rem,14.5vw,13.5rem)] font-bold tracking-[-0.06em] leading-[0.82] text-white">
-                  pathfinder
-                </div>
-                <div className="hidden md:flex h-16 w-16 lg:h-24 lg:w-24 shrink-0 items-center justify-center rounded-3xl bg-white text-black mb-2">
-                  <Compass className="h-9 w-9 lg:h-12 lg:w-12" strokeWidth={1.8} />
-                </div>
+              <div className="hidden md:flex h-16 w-16 lg:h-24 lg:w-24 shrink-0 items-center justify-center rounded-3xl bg-white text-black mb-2">
+                <Compass className="h-9 w-9 lg:h-12 lg:w-12" strokeWidth={1.8} />
               </div>
             </div>
-          </footer>
-        </div>
+          </div>
+        </footer>
       </div>
     </LenisProvider>
   );
