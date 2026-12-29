@@ -524,6 +524,35 @@ export function LandingClient() {
             isDarkTheme ? "bg-black text-white border-white/10" : "bg-[#f4f4f5] text-[#0d0d10] border-black/10"
           }`}
         >
+          {/* Ambient refraction orbs + masked architectural grid so WebGL glass cards show depth */}
+          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div
+              className={`absolute left-[14%] top-[16%] h-[28rem] w-[28rem] rounded-full blur-[110px] ${
+                isDarkTheme ? "bg-sky-400/20" : "bg-sky-400/26"
+              }`}
+            />
+            <div
+              className={`absolute left-[42%] top-[44%] h-[26rem] w-[30rem] rounded-full blur-[120px] ${
+                isDarkTheme ? "bg-violet-400/16" : "bg-slate-400/26"
+              }`}
+            />
+            <div
+              className={`absolute right-[12%] bottom-[12%] h-[28rem] w-[28rem] rounded-full blur-[110px] ${
+                isDarkTheme ? "bg-emerald-400/18" : "bg-emerald-400/22"
+              }`}
+            />
+            <div
+              className="absolute inset-0 opacity-55"
+              style={{
+                backgroundImage: isDarkTheme
+                  ? "linear-gradient(to right, rgba(255,255,255,0.085) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.085) 1px, transparent 1px)"
+                  : "linear-gradient(to right, rgba(13,13,16,0.07) 1px, transparent 1px), linear-gradient(to bottom, rgba(13,13,16,0.07) 1px, transparent 1px)",
+                backgroundSize: "48px 48px",
+                maskImage: "radial-gradient(ellipse 82% 76% at 50% 50%, black 32%, transparent 100%)",
+              }}
+            />
+          </div>
+
           <RulerTicks tone={isDarkTheme ? "dark" : "light"} />
           <MosaicShowcase3D theme={theme} progressRef={mosaicProgressRef} />
 
