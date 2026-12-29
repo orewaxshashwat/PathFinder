@@ -22,14 +22,15 @@ You don't need to wait for your `.xyz` domain or backend to deploy the showcase:
 
 ---
 
-## 2. Deploy Backend (`apps/api` + Rust `PyO3 v2`) on Railway
+## 2. Deploy Backend (`apps/api` + Rust `PyO3 v2`) on Render Free (\$0)
 
-1. Create a new project on [railway.app](https://railway.app) → **Deploy from GitHub repo** → select `orewaxshashwat/PathFinder`.
-2. Railway automatically reads [`railway.json`](../railway.json) and builds the repo-root [`Dockerfile`](../Dockerfile) (which compiles `crates/pathfinder_core` natively against Python 3.12 and verifies `/health`).
-3. Attach a **Persistent Volume**:
-   - Mount path: **`/data`**
-   - Note: Railway mounts new volumes owned by `root` by default. If startup logs show `PermissionError: '/data/...'`, set **`RAILWAY_RUN_UID=0`** in Railway Variables and redeploy.
-4. Set environment variables in Railway:
+1. Go to [dashboard.render.com](https://dashboard.render.com) → **New → Web Service** (or **Blueprint** to auto-load [`render.yaml`](../render.yaml)).
+2. Connect `orewaxshashwat/PathFinder` (`main` branch).
+3. Settings:
+   - **Runtime:** `Docker` (reads repo-root [`Dockerfile`](../Dockerfile))
+   - **Instance Type:** `Free` (`512 MB` RAM, sleeps after 15 min idle, ephemeral `/data`)
+   - **Health Check Path:** `/health`
+4. Set Environment Variables:
 
 | Variable | Value / Example |
 | :--- | :--- |
@@ -39,7 +40,7 @@ You don't need to wait for your `.xyz` domain or backend to deploy the showcase:
 | `CHECKPOINT_SQLITE_PATH` | `/data/checkpoints.db` |
 | `CHROMA_DIR` | `/data/chroma` |
 | `ENABLE_OLLAMA_FALLBACK` | `false` |
-| `CORS_ORIGINS` | `["https://<yourdomain>.xyz","https://www.<yourdomain>.xyz","https://<project>.vercel.app","http://localhost:3000"]` |
+| `CORS_ORIGINS` | `["https://<project>.vercel.app","https://<yourdomain>.xyz","https://www.<yourdomain>.xyz","http://localhost:3000"]` |
 | `GOOGLE_API_KEY` | *(Optional — rotate any expired `401` local key first!)* |
 | `GROQ_API_KEY` | *(Optional server fallback key)* |
 | `OPENROUTER_API_KEY` | *(Optional server fallback key)* |
@@ -47,7 +48,10 @@ You don't need to wait for your `.xyz` domain or backend to deploy the showcase:
 
 *(Users can always supply their own **RAM-only BYOK keys & GitHub PATs** inside `/workbench` → **Keys**.)*
 
-> **Render / Fly.io Alternative:** Both natively build the same repo-root `Dockerfile`. Mount a persistent disk at `/data`, set the same env vars above, and configure `/health` as the HTTP health check.
+> **Upgrading Later (Zero Vendor Lock-In):**
+> - **Railway** (easiest persistent `/data` volume, ~\$5/mo Hobby): already configured via [`railway.json`](../railway.json). Mount a volume at `/data`; if logs show `PermissionError`, add `RAILWAY_RUN_UID=0`.
+> - **Oracle Cloud Always Free VM** (\$0 forever, `24 GB` RAM + `200 GB` disk): run the exact same `Dockerfile` with Docker Compose + Caddy for HTTPS.
+> - **Switching backend hosts with `.xyz`:** just update the `api` `CNAME` record in `gen.xyz` — no Vercel rebuild needed!
 
 ---
 
