@@ -1,6 +1,6 @@
 <div align="center">
 
-# PathFinder 2.0
+# PathFinder
 
 **A verifiable research-to-code engine that reads real files and papers first, audits every claim deterministically, and refuses to bluff.**
 
