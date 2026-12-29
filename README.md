@@ -10,7 +10,7 @@ When you give PathFinder a GitHub repository, research paper(s), or a technical 
 4. **Finds the gaps:** Spots missing concepts, prerequisite jumps, contradictions, and Paper ↔ Repo implementation gaps—combining canonical concept normalization, balanced per-paper retrieval, and citation-verified LLM deep gaps with an ordered bridge/reading path and real links to fill them *(M4 + M5.5)*.
 5. **Remembers verified answers:** Saves high-trust, public results so future similar questions finish faster and refine intelligently over time—and keeps working in 0-Token offline mode if all AI providers hit rate limits.
 
-> **Technical Stack:** Python 3.14 (FastAPI + Bounded LangGraph + SQLite WAL/FTS5 + ChromaDB) + Rust (`PyO3` / `maturin`) + Next.js (TypeScript)  
+> **Technical Stack:** Python 3.14 (FastAPI + Bounded LangGraph + SQLite WAL/FTS5 + ChromaDB) + Rust (`PyO3` / `maturin`) + Next.js 15.5 (React 19, TypeScript, Tailwind v4, Three.js GLSL, `@xyflow/react`)  
 > **Frontend Contract:** See [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
 
 ---
@@ -41,7 +41,15 @@ PathFinder/
 │   │       ├── storage/     # SQLite WAL + FTS5 & SHA-256 isolated ChromaDB collections
 │   │       ├── routes/      # REST & SSE endpoints (/health, /api/v1/runs)
 │   │       └── services/    # Async run orchestrator & live SSE event bus
-│   └── web/                 # Next.js + TypeScript frontend (UI workspace)
+│   └── web/                 # Next.js 15.5 + TypeScript showcase (/) and interactive /workbench
+│       └── src/
+│           ├── app/         # App Router pages (/, /workbench), globals.css, Theme/Secrets providers
+│           ├── components/
+│           │   ├── landing/   # WebGL GLSL scenes (HeroField3D, MosaicShowcase3D, GalleryRibbon3D), Capabilities, Benchmarks
+│           │   └── workbench/ # Composer + 20 MB dropzone, SSE trace, Gap Matrix, Blast-Radius Graph, Evidence Drawer
+│           ├── context/     # RAM-only SecretsProvider & dual-theme ThemeProvider
+│           ├── lib/         # Typed REST client (api.ts), custom fetch SSE reader (sse.ts), scroll bus
+│           └── types/       # Frozen API/SSE TypeScript contracts mirroring apps/api/app/schemas/
 ├── crates/                  # Rust PyO3 native extension (Milestone 5: AST, petgraph, delta diffing)
 ├── docs/                    # Architecture blueprint & frozen OpenAPI/SSE contract
 ├── evals/                   # Anti-hallucination & failover benchmark harness (Milestone 4)
@@ -59,6 +67,10 @@ PathFinder/
 - [x] **M4 — Bounded Agent, Grounding Verifier, Learning Gap Engine, Knowledge Cache & Export:** Multi-repo input (`repo_urls`, up to 3 repos), strict Pydantic `SoftwarePlan` / `LiteratureReport` / `GapReport`, O(N) deterministic **Gap Analysis Engine** (`coverage`, `prerequisite`, `contradiction`, `implementation` + Bridge Path + bounded TinySearch bridge links), deterministic **Grounding Verifier** (paths, symbols, docs, URLs -> real `grounding_score`), **Verified-Only Public Knowledge Cache** (`HIT_EXACT` / `HIT_REFINE` / `MISS` with blob-SHA delta diffing behind `KnowledgeMatcher`), `fpdf2` PDF & BibTeX export, updated `docs/API_CONTRACT.md` (`v2.0.0-m4`), and `evals/run_evals.py` (**38/38 tests passing**).
 - [x] **M5 — Rust `PyO3` Core & Benchmarks:** Native [`crates/pathfinder_core`](crates/pathfinder_core/Cargo.toml) (`ignore`, `petgraph`, `rayon`, `sha2`) implementing `RustHybridProfiler` (`RepoProfiler` with docstring/block-comment skipping, full monorepo import resolution, and integer-indexed `RustBlastGraph`), `RustKnowledgeMatcher` (`KnowledgeMatcher` with lazy zero-waste `PyDict` overlap pruning and versioned `RustKnowledgeIndex` wired to metadata-only SQLite scans), and automatic pure-Python fallback (**6/6 `cargo test` + 46/46 `pytest` passing**).
 - [x] **M5.5 — Deep Gap Accuracy & Balanced Retrieval:** Window-function grouped SQLite scan (`list_chunks_by_run_grouped`), multi-query `retrieve_balanced()` using planner `sub_queries` with `min_per_doc=2` (prevents paper starvation), canonical concept aliases & safe stemming (`canonicalize_concept`), and grounded 2-layer `deep_gaps` (`origin: "deterministic" | "llm_verified"`, ungrounded refs stripped & empty proposals dropped, `deep_gaps_merged` SSE event) (**50/50 `pytest` passing**, `evals/run_evals.py` passing).
+- [x] **M6a–M6d — Next.js Showcase & Interactive `/workbench`:**
+  - **Editorial Showcase (`/`):** Premotio × Jesper Landberg-inspired landing page with GPU GLSL shaders (`HeroField3D`, `MosaicShowcase3D`, `GalleryRibbon3D`) using rounded-rect SDF Fresnel optics, pinned scroll-stepped `CapabilityShowcase` (`01` → `06`), optical frosted glass slabs, custom dark scrollbars, and a **Light (`#f4f4f5`) ↔ Matte Charcoal Dark (`#18191c`)** theme switch (`/` = `68.7 kB`, `220 kB` First Load JS).
+  - **Interactive Workbench (`/workbench`):** Live `/health` + provider readiness bar, RAM-only BYOK/GitHub PAT modal (`SecretsProvider`), searchable run history, multi-repo composer (up to 3 GitHub URLs + `.pdf`/`.txt`/`.pptx` drag-and-drop with `20 MB` cap), custom `fetch` SSE timeline (`?after_seq=` replay + `Resume Checkpoint`), Grounding Score ring & `Export PDF` / `Export BibTeX (.bib)`, `Gap Matrix` heatmap + ordered Bridge Path + safe TinySearch links, structured `SoftwarePlan` / `LiteratureReport`, interactive `@xyflow/react` **Blast-Radius Graph** (deterministic BFS depth layout), XSS-safe `react-markdown` + `remark-gfm` tab, and slide-over **Click-to-Proof Evidence Drawer** (`/workbench` = `158 kB`, `309 kB` First Load JS; **live verified** on Literature run `ed85f699` + PathFinder repo & paper upload `345f013d` with `27 nodes · 74 edges`, `100%` grounding, `0` console/network errors).
+- [ ] **M6e — Deployment & Production Wiring:** Multi-stage Rust + Python `Dockerfile`, persistent `/data` volume hosting (`apps/api`), Vercel hosting (`apps/web`), and live `CORS_ORIGINS` verification.
 
 ### Milestone 5 Benchmark Snapshot (`Python 3.14` vs. `rust-pyo3-v2`)
 
@@ -79,7 +91,7 @@ Measured via `python evals/benchmark_rust_vs_python.py` (absolute ms vary with C
 
 ## Security & Privacy Guarantees
 
-- **RAM-Only Secrets:** User API keys (`X-LLM-Api-Key`) and GitHub PATs (`X-GitHub-Token`) exist strictly in request-scoped `ContextVar` memory—never saved to SQLite, checkpoints, or logs.
+- **RAM-Only Secrets (Backend & Browser):** User API keys (`X-LLM-Api-Key`) and GitHub PATs (`X-GitHub-Token`) exist strictly in React memory (`SecretsProvider`) on the frontend and request-scoped `ContextVar` memory on the backend—never saved to `localStorage`, cookies, URLs, SQLite, checkpoints, or logs.
 - **Private Repo Isolation:** If either the caller sets `is_private_repo=true` *or* GitHub metadata returns `private: true`, shared caches are forcibly bypassed.
 - **SSRF & Upload Safety:** External URLs enforce `https://` and reject private/internal IPs (with DNS resolution before TinyFetch). Uploads stream-validate extensions, binary magic signatures, path safety, and total byte caps.
 
@@ -122,3 +134,21 @@ python evals/benchmark_rust_vs_python.py
 ```
 
 Open interactive OpenAPI docs at `http://localhost:8000/docs`.
+
+## Quick Start (Frontend Web App)
+
+```bash
+cd apps/web
+npm install
+cp .env.example .env.local   # Sets NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
+npm run dev                  # Showcase at http://localhost:3000 & Workbench at /workbench
+```
+
+Typecheck and production build:
+
+```bash
+cd apps/web
+npm run typecheck
+npm run build
+npm run start                # Serves production bundle on http://localhost:3000
+```
