@@ -1,9 +1,13 @@
 "use client";
 
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
+import gsap from "gsap";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { ArrowRight, CheckCircle2, Cpu, GitBranch, Layers, Search, ShieldCheck, Zap } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { ThemeMode } from "@/context/theme";
+
+gsap.registerPlugin(ScrollTrigger);
 
 interface CapabilityItem {
   id: string;
@@ -212,8 +216,8 @@ const CAPABILITIES: CapabilityItem[] = [
     ],
     icon: <Cpu className="h-4 w-4" />,
     preview: (
-      <div className="space-y-3 font-mono-tech text-xs">
-        <div className="flex items-center justify-between border-b border-white/10 pb-2.5 text-white/55">
+      <div className="space-y-2 font-mono-tech text-[11px]">
+        <div className="flex items-center justify-between border-b border-white/10 pb-2 text-white/55">
           <span>rust-pyo3-v2 · CPython 3.14</span>
           <span className="text-emerald-400">8 / 8 faster</span>
         </div>
@@ -224,12 +228,12 @@ const CAPABILITIES: CapabilityItem[] = [
           { label: "SQLite Lookup (500 rows)", py: "29.69 ms", rs: "8.38 ms", mult: "3.54x", w: "42%" },
           { label: "Repo Profile (400 files)", py: "60.40 ms", rs: "18.49 ms", mult: "3.27x", w: "39%" },
         ].map((row) => (
-          <div key={row.label} className="space-y-1">
+          <div key={row.label} className="space-y-0.5">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-white/80">{row.label}</span>
+              <span className="text-white/85">{row.label}</span>
               <span className="text-emerald-300 tabular-nums">{row.mult}</span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+            <div className="h-1 w-full overflow-hidden rounded-full bg-white/10">
               <div className="h-full rounded-full bg-white/90" style={{ width: row.w }} />
             </div>
             <div className="flex justify-between text-[10px] text-white/40 tabular-nums">
@@ -279,91 +283,163 @@ const CAPABILITIES: CapabilityItem[] = [
 ];
 
 /**
- * Premotio-inspired interactive Library section:
- * stacked left-hand vertical category list (`→ 01 Read First`, ...) driving a smooth
- * dark hardware-card preview stage on the right.
+ * Premotio-inspired interactive Library section with desktop scroll-pinning:
+ * scrolling steps smoothly through `01 Read First` -> `06 Knowledge Cache`, while
+ * clicking any item smoothly scrolls to that layer (and works directly on mobile).
  */
 export function CapabilityShowcase({ theme = "light" }: { theme?: ThemeMode }) {
-  const [activeId, setActiveId] = useState<string>(CAPABILITIES[0].id);
-  const active = CAPABILITIES.find((c) => c.id === activeId) ?? CAPABILITIES[0];
+  const [activeIdx, setActiveIdx] = useState<number>(0);
+  const active = CAPABILITIES[activeIdx] ?? CAPABILITIES[0];
   const isDark = theme === "dark";
+
+  const sectionRef = useRef<HTMLElement>(null);
+  const triggerRef = useRef<ScrollTrigger | null>(null);
+  const progressBarRef = useRef<HTMLDivElement>(null);
+  const lastIdxRef = useRef<number>(0);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+
+    const mm = gsap.matchMedia();
+    mm.add("(min-width: 1024px)", () => {
+      const count = CAPABILITIES.length;
+      const st = ScrollTrigger.create({
+        trigger: el,
+        start: "top top",
+        end: "+=280%",
+        pin: true,
+        scrub: 0.25,
+        anticipatePin: 1,
+        onUpdate: (self) => {
+          const p = self.progress;
+          if (progressBarRef.current) {
+            progressBarRef.current.style.transform = `scaleX(${Math.max(0.02, p)})`;
+          }
+          const nextIdx = Math.min(count - 1, Math.floor(p * count));
+          if (nextIdx !== lastIdxRef.current) {
+            lastIdxRef.current = nextIdx;
+            setActiveIdx(nextIdx);
+          }
+        },
+      });
+      triggerRef.current = st;
+      return () => {
+        st.kill();
+        triggerRef.current = null;
+      };
+    });
+
+    const timer = window.setTimeout(() => ScrollTrigger.refresh(), 180);
+    return () => {
+      window.clearTimeout(timer);
+      mm.revert();
+    };
+  }, []);
+
+  const handleSelect = (idx: number) => {
+    const st = triggerRef.current;
+    if (st) {
+      // Aim near the middle of step `idx`'s scroll band for crisp landing.
+      const frac = (idx + 0.35) / CAPABILITIES.length;
+      const targetY = st.start + (st.end - st.start) * Math.min(0.99, frac);
+      window.scrollTo({ top: targetY, behavior: "smooth" });
+    } else {
+      lastIdxRef.current = idx;
+      setActiveIdx(idx);
+    }
+  };
 
   return (
     <section
       id="capabilities"
-      className={`relative py-28 sm:py-36 px-6 md:px-14 lg:px-20 transition-colors duration-300 ${
+      ref={sectionRef}
+      className={`relative lg:h-screen flex flex-col justify-center py-20 lg:pt-[84px] lg:pb-[54px] px-6 md:px-14 lg:px-16 xl:px-20 overflow-hidden transition-colors duration-300 ${
         isDark ? "bg-black text-white" : "bg-[#f4f4f5] text-[#0d0d10]"
       }`}
     >
-      <div className="mx-auto max-w-7xl">
+      <div className="mx-auto max-w-7xl w-full flex flex-col justify-center">
         <div
-          className={`mb-14 flex flex-col gap-4 md:flex-row md:items-end md:justify-between border-b pb-8 ${
+          className={`mb-5 lg:mb-6 flex flex-col gap-2.5 md:flex-row md:items-end md:justify-between border-b pb-4 ${
             isDark ? "border-white/12" : "border-black/10"
           }`}
         >
           <div>
             <p
-              className={`font-mono-tech text-[11px] uppercase tracking-[0.22em] mb-3 ${
+              className={`font-mono-tech text-[10px] uppercase tracking-[0.22em] mb-1.5 ${
                 isDark ? "text-white/45" : "text-black/45"
               }`}
             >
-              System Architecture · 01 — 06
+              System Architecture · Scroll to step 01 — 06
             </p>
-            <h2 className="text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-[-0.035em] leading-[0.98]">
-              Engineered to verify,
-              <br />
-              not improvise.
+            <h2 className="text-2xl sm:text-3xl xl:text-[42px] font-semibold tracking-[-0.035em] leading-[1.02]">
+              Engineered to verify,{" "}
+              <span className={isDark ? "text-white/45" : "text-black/40"}>not improvise.</span>
             </h2>
           </div>
-          <p
-            className={`max-w-sm text-sm sm:text-[15px] leading-relaxed ${
-              isDark ? "text-white/55" : "text-black/55"
-            }`}
-          >
-            Click or focus any layer below to inspect the exact contract, Rust primitive, or anti-hallucination gate running underneath PathFinder.
-          </p>
+
+          <div className="max-w-xs space-y-2">
+            <p
+              className={`text-xs leading-snug ${
+                isDark ? "text-white/55" : "text-black/55"
+              }`}
+            >
+              Scroll — or click any layer — to inspect each Rust primitive and anti-hallucination gate.
+            </p>
+            <div className={`hidden lg:block h-[2px] w-full overflow-hidden rounded-full ${isDark ? "bg-white/12" : "bg-black/10"}`}>
+              <div
+                ref={progressBarRef}
+                className={`h-full w-full origin-left will-change-transform ${isDark ? "bg-white" : "bg-[#0d0d10]"}`}
+                style={{ transform: "scaleX(0.02)" }}
+              />
+            </div>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-start">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-9 items-center">
           {/* Stacked vertical category list (Premotio signature) */}
           <div className="lg:col-span-5 flex flex-col" role="tablist" aria-label="PathFinder capabilities">
-            {CAPABILITIES.map((item) => {
-              const isActive = item.id === active.id;
+            {CAPABILITIES.map((item, idx) => {
+              const isActive = idx === activeIdx;
               return (
                 <button
                   key={item.id}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  onFocus={() => setActiveId(item.id)}
-                  onClick={() => setActiveId(item.id)}
-                  className={`group flex items-center justify-between gap-4 border-b py-4 sm:py-5 text-left transition-all duration-300 cursor-pointer ${
+                  onFocus={() => setActiveIdx(idx)}
+                  onClick={() => handleSelect(idx)}
+                  className={`group relative flex items-center justify-between gap-3 border-b py-3 sm:py-3.5 text-left transition-colors duration-250 cursor-pointer ${
                     isDark
                       ? isActive
-                        ? "border-white/25 text-white"
-                        : "border-white/10 text-white/28 hover:text-white/75"
+                        ? "border-white/30 text-white"
+                        : "border-white/10 text-white/30 hover:text-white/75"
                       : isActive
-                        ? "border-black/25 text-[#0d0d10]"
+                        ? "border-black/30 text-[#0d0d10]"
                         : "border-black/10 text-black/30 hover:text-black/75"
                   }`}
                 >
-                  <div className="flex items-center gap-3 sm:gap-3.5 min-w-0">
-                    <span
-                      className={`inline-flex items-center shrink-0 transition-all duration-300 ${
-                        isActive ? "opacity-100 translate-x-0" : "opacity-0 -translate-x-2 w-0 overflow-hidden"
-                      }`}
-                    >
-                      <ArrowRight className="h-5 w-5" strokeWidth={2} />
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="relative flex h-5 w-5 items-center justify-center shrink-0">
+                      {isActive && (
+                        <motion.span
+                          layoutId="cap-active-arrow"
+                          transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                          className="inline-flex items-center justify-center"
+                        >
+                          <ArrowRight className="h-4 w-4" strokeWidth={2.2} />
+                        </motion.span>
+                      )}
                     </span>
                     <span className="font-mono-tech text-[11px] tabular-nums opacity-60 shrink-0">
                       {item.index}
                     </span>
-                    <span className="text-2xl sm:text-3xl lg:text-[32px] font-semibold tracking-[-0.03em] leading-none truncate">
+                    <span className="text-xl sm:text-2xl xl:text-[28px] font-semibold tracking-[-0.03em] leading-none whitespace-nowrap">
                       {item.label}
                     </span>
                   </div>
                   <span
-                    className={`hidden sm:inline shrink-0 whitespace-nowrap font-mono-tech text-[10px] uppercase tracking-[0.14em] transition-opacity ${
+                    className={`hidden xl:inline shrink-0 whitespace-nowrap font-mono-tech text-[10px] uppercase tracking-[0.14em] transition-opacity ${
                       isActive ? "opacity-60" : "opacity-0 group-hover:opacity-40"
                     }`}
                   >
@@ -374,65 +450,62 @@ export function CapabilityShowcase({ theme = "light" }: { theme?: ThemeMode }) {
             })}
           </div>
 
-          {/* Right interactive preview card */}
-          <div className="lg:col-span-7 lg:sticky lg:top-28">
+          {/* Right interactive preview card — instant keyed motion avoids AnimatePresence mode="wait" desync */}
+          <div className="lg:col-span-7">
             <div
-              className={`relative overflow-hidden rounded-[28px] bg-[#08080a] text-white p-6 sm:p-8 border min-h-[460px] flex flex-col justify-between ${
+              className={`relative overflow-hidden rounded-[24px] bg-[#08080a] text-white p-5 sm:p-6 border flex flex-col justify-between ${
                 isDark
-                  ? "border-white/15 shadow-[0_32px_90px_-24px_rgba(255,255,255,0.06)]"
-                  : "border-black/10 shadow-[0_32px_80px_-24px_rgba(0,0,0,0.35)]"
+                  ? "border-white/15 shadow-[0_28px_80px_-24px_rgba(255,255,255,0.06)]"
+                  : "border-black/10 shadow-[0_28px_72px_-24px_rgba(0,0,0,0.35)]"
               }`}
             >
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-24 -right-24 h-72 w-72 rounded-full bg-white/[0.06] blur-3xl"
+                className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full bg-white/[0.06] blur-3xl"
               />
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={active.id}
-                  initial={{ opacity: 0, y: 14, filter: "blur(4px)" }}
-                  animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                  exit={{ opacity: 0, y: -10, filter: "blur(4px)" }}
-                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                  className="relative z-10 flex flex-col gap-6 h-full justify-between"
-                >
-                  <div>
-                    <div className="flex items-center justify-between gap-4 mb-5">
-                      <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-3 py-1 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-white/75">
-                        {active.icon}
-                        {active.tag}
-                      </span>
-                      <span className="font-mono-tech text-[11px] text-white/40 tabular-nums">
-                        {active.index} / 06
-                      </span>
-                    </div>
-
-                    <h3 className="text-2xl sm:text-3xl font-semibold tracking-[-0.025em] leading-[1.12] max-w-xl">
-                      {active.title}
-                    </h3>
-                    <p className="mt-3 text-sm leading-relaxed text-white/55 max-w-xl">
-                      {active.description}
-                    </p>
+              <motion.div
+                key={active.id}
+                initial={{ opacity: 0, y: 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                className="relative z-10 flex flex-col gap-4"
+              >
+                <div>
+                  <div className="flex items-center justify-between gap-4 mb-3">
+                    <span className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 font-mono-tech text-[10px] uppercase tracking-[0.16em] text-white/75">
+                      {active.icon}
+                      {active.tag}
+                    </span>
+                    <span className="font-mono-tech text-[11px] text-white/40 tabular-nums">
+                      {active.index} / 06
+                    </span>
                   </div>
 
-                  <div className="rounded-2xl border border-white/10 bg-black/55 p-4 sm:p-5">
-                    {active.preview}
-                  </div>
+                  <h3 className="text-lg sm:text-xl xl:text-[24px] font-semibold tracking-[-0.025em] leading-[1.15] max-w-xl">
+                    {active.title}
+                  </h3>
+                  <p className="mt-1.5 text-xs sm:text-[13px] leading-relaxed text-white/55 max-w-xl">
+                    {active.description}
+                  </p>
+                </div>
 
-                  <div className="grid grid-cols-3 gap-4 border-t border-white/10 pt-4">
-                    {active.metrics.map((m) => (
-                      <div key={m.label}>
-                        <div className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-white/40">
-                          {m.label}
-                        </div>
-                        <div className="mt-1 text-base sm:text-lg font-semibold tracking-tight tabular-nums text-white">
-                          {m.value}
-                        </div>
+                <div className="rounded-xl border border-white/10 bg-black/55 p-3.5">
+                  {active.preview}
+                </div>
+
+                <div className="grid grid-cols-3 gap-4 border-t border-white/10 pt-3">
+                  {active.metrics.map((m) => (
+                    <div key={m.label}>
+                      <div className="font-mono-tech text-[10px] uppercase tracking-[0.14em] text-white/40">
+                        {m.label}
                       </div>
-                    ))}
-                  </div>
-                </motion.div>
-              </AnimatePresence>
+                      <div className="mt-0.5 text-sm sm:text-base font-semibold tracking-tight tabular-nums text-white">
+                        {m.value}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
             </div>
           </div>
         </div>
