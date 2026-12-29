@@ -154,6 +154,29 @@ html[data-theme="dark"] ::selection {
   color: #18191c;
 }
 
+/* Harmonize @xyflow/react controls with dark matte charcoal theme */
+html[data-theme="dark"] .react-flow__controls-button {
+  background-color: #202126;
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+  color: #f4f4f6;
+  fill: #f4f4f6;
+}
+
+html[data-theme="dark"] .react-flow__controls-button:hover {
+  background-color: #2b2d34;
+}
+
+html[data-theme="dark"] .react-flow__minimap {
+  background-color: #141518;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 10px;
+}
+
+html[data-theme="dark"] .react-flow__attribution {
+  background-color: rgba(24, 25, 28, 0.72);
+  color: rgba(255, 255, 255, 0.45);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
