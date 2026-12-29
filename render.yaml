@@ -1,0 +1,32 @@
+services:
+  - type: web
+    name: pathfinder-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATA_DIR
+        value: /data
+      - key: SQLITE_PATH
+        value: /data/pathfinder.db
+      - key: CHECKPOINT_SQLITE_PATH
+        value: /data/checkpoints.db
+      - key: CHROMA_DIR
+        value: /data/chroma
+      - key: ENABLE_OLLAMA_FALLBACK
+        value: "false"
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: OPENROUTER_API_KEY
+        sync: false
+      - key: TINYFISH_API_KEY
+        sync: false
