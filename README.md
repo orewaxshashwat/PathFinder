@@ -59,6 +59,17 @@ PathFinder/
 
 ---
 
+## Frontend Showcase & `/workbench` (`apps/web`)
+
+| Route | Purpose | Highlights |
+| :--- | :--- | :--- |
+| **`/`** | Editorial Showcase | Premotio × Jesper Landberg-inspired landing page with GPU GLSL shaders (`HeroField3D`, `MosaicShowcase3D`, `GalleryRibbon3D`), rounded-rect SDF Fresnel optical glass, pinned scroll-stepped `CapabilityShowcase` (`01` → `06`), and live **Light (`#f4f4f5`) ↔ Matte Charcoal Dark (`#18191c`)** theme switch |
+| **`/workbench`** | Interactive Research & Code Studio | Live `/health` + provider readiness bar, RAM-only BYOK & GitHub PAT modal (`SecretsProvider`), searchable run history, multi-repo composer (up to 3 repos + `.pdf`/`.txt`/`.pptx` drag-and-drop with `20 MB` cap), custom `fetch` SSE timeline (`?after_seq=` replay + `Resume Checkpoint`), Grounding Score ring & `Export PDF` / `Export BibTeX (.bib)`, `Gap Matrix` heatmap + ordered Bridge Path + verified TinySearch links, structured `SoftwarePlan` / `LiteratureReport`, interactive `@xyflow/react` **Blast-Radius Graph** (deterministic BFS hop-depth layout), XSS-safe `react-markdown` + `remark-gfm` tab, and slide-over **Click-to-Proof Evidence Drawer** |
+
+> **Bundle Split:** `/` stays lean at **`68.7 kB`** (`220 kB` First Load JS); `@xyflow/react` and Markdown rendering stay route-split inside `/workbench` (**`158 kB`**, `309 kB` First Load JS).
+
+---
+
 ## Milestone Progress
 
 - [x] **M1 — Foundation & Contracts:** Monorepo scaffold, SQLite WAL + FTS5 schema, SHA-256 isolated ChromaDB collections, SSRF & upload guards (20 MB cap, magic signatures), RAM-only secret context (`X-LLM-Api-Key`, `X-GitHub-Token`), async job runner + SSE streaming (`/api/v1/runs`), and `pytest` suite.
