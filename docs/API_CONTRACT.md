@@ -1,4 +1,4 @@
-# PathFinder 2.0 — Frontend / Backend API Contract (`v2.0.0-m4`)
+# PathFinder — Frontend / Backend API Contract (`v2.0.0-m4`)
 
 This document defines the REST and Server-Sent Events (SSE) contract between `apps/api` (FastAPI) and `apps/web` (Next.js).
 
