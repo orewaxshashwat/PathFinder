@@ -1,4 +1,4 @@
-# PathFinder — Deployment Guid (M6e)
+# PathFinder — Deployment Guide (M6e)
 
 PathFinder uses a **split deployment**:
 
