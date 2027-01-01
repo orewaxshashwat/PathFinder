@@ -1,4 +1,4 @@
-# PathFinder 2.0 — Deployment Guide (M6e)
+# PathFinder — Deployment Guide (M6e)
 
 PathFinder 2.0 uses a **split deployment**:
 
