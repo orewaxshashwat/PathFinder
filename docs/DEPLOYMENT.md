@@ -1,6 +1,6 @@
 # PathFinder — Deployment Guide (M6e)
 
-PathFinder 2.0 uses a **split deployment**:
+PathFinder uses a **split deployment**:
 
 - **Frontend (`apps/web`) → Vercel** (Next.js 15.5, React 19, Three.js GLSL, `@xyflow/react`)
 - **Backend (`apps/api` + `crates/pathfinder_core`) → Container host with persistent disk** (Railway, Render, or Fly.io)
